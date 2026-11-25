@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "lazybd",
+  "project_id": "55f7f744-f50d-4f9e-a0fa-7f8f8c368118"
+}
