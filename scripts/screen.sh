@@ -29,7 +29,7 @@ bin=$(mktemp -d)/lazybd
 
 session="lazybd-screen-$$"
 trap 'tmux kill-session -t "$session" 2>/dev/null || true; rm -rf "$(dirname "$bin")"' EXIT
-tmux new-session -d -s "$session" -x "${size%x*}" -y "${size#*x}" -c "$dir" "$bin; sleep 3600"
+tmux new-session -d -s "$session" -x "${size%x*}" -y "${size#*x}" -c "$dir" "\"$bin\"; echo \"[lazybd exited: \$?]\"; sleep 3600"
 
 pause() { perl -e 'select(undef, undef, undef, $ARGV[0])' "$1"; }
 show() {
