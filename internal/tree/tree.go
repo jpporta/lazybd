@@ -29,13 +29,7 @@ type EpicEntry struct {
 // Closed Issues are hidden, so a Top-level Epic is left out when it and all its
 // descendants are Closed.
 func Epics(snap beads.Snapshot) []EpicEntry {
-	children := map[string][]beads.Issue{}
-	for _, issue := range snap.Issues {
-		if issue.Parent != "" {
-			children[issue.Parent] = append(children[issue.Parent], issue)
-		}
-	}
-
+	children := childrenByParent(snap)
 	var entries []EpicEntry
 	for _, issue := range snap.Issues {
 		if !issue.IsEpic() || issue.Parent != "" {
@@ -70,16 +64,7 @@ type Row struct {
 // ordered by id (see compareIDs). Closed Issues are hidden, except a Closed Issue with a
 // descendant that is not Closed, so no Issue appears without its ancestors.
 func Issues(snap beads.Snapshot, entry EpicEntry) []Row {
-	children := map[string][]beads.Issue{}
-	for _, issue := range snap.Issues {
-		if issue.Parent != "" {
-			children[issue.Parent] = append(children[issue.Parent], issue)
-		}
-	}
-	for _, siblings := range children {
-		slices.SortFunc(siblings, byID)
-	}
-
+	children := childrenByParent(snap)
 	var roots []beads.Issue
 	if entry.NoEpic {
 		for _, issue := range noEpicIssues(snap) {
@@ -168,6 +153,21 @@ func noEpicIssues(snap beads.Snapshot) []beads.Issue {
 		}
 	}
 	return out
+}
+
+// childrenByParent returns each Issue's Children, by the parent's id, ordered
+// by id.
+func childrenByParent(snap beads.Snapshot) map[string][]beads.Issue {
+	children := map[string][]beads.Issue{}
+	for _, issue := range snap.Issues {
+		if issue.Parent != "" {
+			children[issue.Parent] = append(children[issue.Parent], issue)
+		}
+	}
+	for _, siblings := range children {
+		slices.SortFunc(siblings, byID)
+	}
+	return children
 }
 
 // descendants returns every Issue beneath id, at every depth.
