@@ -100,6 +100,9 @@ bd dep add seed-a.2.2 seed-a.2.1 >/dev/null
 bd dep add seed-d seed-c >/dev/null
 
 bd comments add seed-a.2.1 "Started on the card provider adapter." >/dev/null
+# bd orders comments by time to the second; keep these two apart so their
+# order is the same on every run.
+sleep 1
 bd comments add seed-a.2.1 "Adapter done; tests next." >/dev/null
 bd comments add seed-c "Reproduced on an iPhone SE." >/dev/null
 

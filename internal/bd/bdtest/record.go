@@ -43,13 +43,19 @@ const seededRecordingsPath = "recordings/seeded.json"
 //go:embed recordings/seeded.json
 var seededRecordings []byte
 
-// Record runs each command through runner and returns what it produced.
-// Commands that exit non-zero are recorded too; only a runner error aborts.
+// Record runs each command through runner and returns what it produced, with
+// the JSON on standard output normalised so that recording the same seed twice
+// gives the same recordings (see normaliser). Commands that exit non-zero are
+// recorded too; only a runner error aborts.
 func Record(ctx context.Context, runner bd.Runner, commands [][]string) ([]Recording, error) {
+	norm := newNormaliser()
 	recs := make([]Recording, 0, len(commands))
 	for _, args := range commands {
 		res, err := runner.Run(ctx, args...)
 		if err != nil {
+			return nil, fmt.Errorf("recording bd %v: %w", args, err)
+		}
+		if res.Stdout, err = norm.output(res.Stdout); err != nil {
 			return nil, fmt.Errorf("recording bd %v: %w", args, err)
 		}
 		recs = append(recs, Recording{Args: slices.Clone(args), Result: res})

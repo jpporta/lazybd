@@ -3,32 +3,33 @@ package bdtest_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
-func TestTheSameReadThroughBothRunnersGivesTheSameOutput(t *testing.T) {
-	dir := bdtest.Seed(t)
-	realBd := bdtest.SeededExec(dir)
-	read := []string{"list", "--all", "--json", "-n", "0"}
-
-	recs, err := bdtest.Record(context.Background(), realBd, [][]string{read})
+// The real bd on a freshly seeded database and the replay of the committed
+// recordings must give the same output for every recorded command, once the
+// real output is normalised the way recordings are.
+func TestEveryRecordedReadGivesTheSameOutputThroughBothRunners(t *testing.T) {
+	fresh, err := bdtest.Record(context.Background(), bdtest.SeededExec(bdtest.Seed(t)), bdtest.RecordedCommands)
 	if err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	replay := bdtest.NewReplay(t, recs)
+	replay := bdtest.SeededReplay(t)
 
-	fromReal, err := realBd.Run(context.Background(), read...)
-	if err != nil {
-		t.Fatalf("real Run: %v", err)
-	}
-	fromReplay, err := replay.Run(context.Background(), read...)
-	if err != nil {
-		t.Fatalf("replay Run: %v", err)
-	}
-	if !sameResult(fromReal, fromReplay) {
-		t.Errorf("real and replay differ:\nreal:   %+v\nreplay: %+v", fromReal, fromReplay)
+	for _, rec := range fresh {
+		t.Run(strings.Join(rec.Args, " "), func(t *testing.T) {
+			committed, err := replay.Run(context.Background(), rec.Args...)
+			if err != nil {
+				t.Fatalf("replay Run: %v", err)
+			}
+			if !sameResult(rec.Result, committed) {
+				t.Errorf("real bd and the committed recording differ; if bd or the seed changed, rerun rerecord\nreal:\n%s%s\nrecorded:\n%s%s",
+					rec.Stdout, rec.Stderr, committed.Stdout, committed.Stderr)
+			}
+		})
 	}
 }
 
