@@ -27,9 +27,7 @@ func TestTheSameReadThroughBothRunnersGivesTheSameOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay Run: %v", err)
 	}
-	if string(fromReal.Stdout) != string(fromReplay.Stdout) ||
-		string(fromReal.Stderr) != string(fromReplay.Stderr) ||
-		fromReal.ExitCode != fromReplay.ExitCode {
+	if !sameResult(fromReal, fromReplay) {
 		t.Errorf("real and replay differ:\nreal:   %+v\nreplay: %+v", fromReal, fromReplay)
 	}
 }
@@ -50,7 +48,7 @@ type issueShape struct {
 	Status       string `json:"status"`
 	Assignee     string `json:"assignee"`
 	Parent       string `json:"parent"`
-	Comments     int    `json:"comment_count"`
+	CommentCount int    `json:"comment_count"`
 	Dependencies []struct {
 		DependsOn string `json:"depends_on_id"`
 		Type      string `json:"type"`
@@ -67,8 +65,8 @@ func TestSeededRecordingsContainEveryShapeTheTestsNeed(t *testing.T) {
 		t.Fatalf("decoding list: %v", err)
 	}
 	byID := map[string]issueShape{}
-	for _, is := range list {
-		byID[is.ID] = is
+	for _, issue := range list {
+		byID[issue.ID] = issue
 	}
 	parentOf := func(id string) string { return byID[id].Parent }
 	isClosed := func(id string) bool { return byID[id].Status == "closed" }
@@ -90,7 +88,7 @@ func TestSeededRecordingsContainEveryShapeTheTestsNeed(t *testing.T) {
 		{"a grandchild of a Top-level Epic", parentOf("seed-a.2.1") == "seed-a.2"},
 		{"No-epic Issues", parentOf("seed-c") == "" && byID["seed-c"].Type != "epic" && parentOf("seed-d") == "" && byID["seed-d"].Type != "epic"},
 		{"a blocking dependency", blockedBy("seed-a.2.2", "seed-a.2.1") && blockedBy("seed-d", "seed-c")},
-		{"comments", byID["seed-a.2.1"].Comments > 0 && byID["seed-c"].Comments > 0},
+		{"comments", byID["seed-a.2.1"].CommentCount > 0 && byID["seed-c"].CommentCount > 0},
 		{"a Closed Issue", isClosed("seed-a.3")},
 		{"a Closed parent of an open Child", isClosed("seed-a.4") && parentOf("seed-a.4.1") == "seed-a.4" && !isClosed("seed-a.4.1")},
 		{"an all-Closed Epic", byID["seed-b"].Type == "epic" && isClosed("seed-b") && isClosed("seed-b.1") && isClosed("seed-b.2")},

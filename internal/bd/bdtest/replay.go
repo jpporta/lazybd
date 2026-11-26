@@ -1,7 +1,9 @@
 package bdtest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,14 +16,44 @@ import (
 
 // Recording is the output bd produced for one command.
 type Recording struct {
+	Args []string
+	bd.Result
+}
+
+// recordingJSON is how a Recording is stored: output as text, so the
+// recordings file stays readable and diffable.
+type recordingJSON struct {
 	Args     []string `json:"args"`
 	Stdout   string   `json:"stdout"`
 	Stderr   string   `json:"stderr"`
 	ExitCode int      `json:"exit_code"`
 }
 
-// ErrNotRecorded is returned by Replay for a command it has no recording of.
-var ErrNotRecorded = errors.New("no recording for bd command")
+// MarshalJSON stores r with its output as text.
+func (r Recording) MarshalJSON() ([]byte, error) {
+	return json.Marshal(recordingJSON{
+		Args:     r.Args,
+		Stdout:   string(r.Stdout),
+		Stderr:   string(r.Stderr),
+		ExitCode: r.ExitCode,
+	})
+}
+
+// UnmarshalJSON reads a Recording stored by MarshalJSON.
+func (r *Recording) UnmarshalJSON(data []byte) error {
+	var stored recordingJSON
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	*r = Recording{
+		Args:   stored.Args,
+		Result: bd.Result{Stdout: []byte(stored.Stdout), Stderr: []byte(stored.Stderr), ExitCode: stored.ExitCode},
+	}
+	return nil
+}
+
+// errNotRecorded is returned by Replay for a command it has no recording of.
+var errNotRecorded = errors.New("no recording for bd command")
 
 // Replay is a bd.Runner serving recorded output. A command with no recording
 // fails the test that owns the Replay, so tests cannot silently depend on bd
@@ -47,7 +79,7 @@ func NewReplay(t testing.TB, recs []Recording) *Replay {
 // Outcomes:
 //
 //	recorded command   -> recorded Result, nil
-//	unrecorded command -> zero Result, error wrapping ErrNotRecorded; the test fails
+//	unrecorded command -> zero Result, error; the test fails
 func (r *Replay) Run(_ context.Context, args ...string) (bd.Result, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, slices.Clone(args))
@@ -55,12 +87,13 @@ func (r *Replay) Run(_ context.Context, args ...string) (bd.Result, error) {
 
 	for _, rec := range r.recs {
 		if slices.Equal(rec.Args, args) {
-			return bd.Result{Stdout: []byte(rec.Stdout), Stderr: []byte(rec.Stderr), ExitCode: rec.ExitCode}, nil
+			// Copies, so a caller changing its output cannot change the recording.
+			return bd.Result{Stdout: bytes.Clone(rec.Stdout), Stderr: bytes.Clone(rec.Stderr), ExitCode: rec.ExitCode}, nil
 		}
 	}
 	cmd := strings.Join(args, " ")
 	r.t.Errorf("bd %s: no recording; add it to bdtest.RecordedCommands and regenerate the recordings (see AGENTS.md, Build & Test)", cmd)
-	return bd.Result{}, fmt.Errorf("bd %s: %w", cmd, ErrNotRecorded)
+	return bd.Result{}, fmt.Errorf("bd %s: %w", cmd, errNotRecorded)
 }
 
 // Calls returns the argument lists of every command issued, in order.

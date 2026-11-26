@@ -1,6 +1,7 @@
 package bdtest_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -12,8 +13,8 @@ import (
 
 func TestReplayServesTheRecordedOutputOfARecordedCommand(t *testing.T) {
 	recs := []bdtest.Recording{
-		{Args: []string{"list", "--json"}, Stdout: "[]\n"},
-		{Args: []string{"show", "x-1", "--json"}, Stderr: "Error: no issue found\n", ExitCode: 1},
+		{Args: []string{"list", "--json"}, Result: bd.Result{Stdout: []byte("[]\n")}},
+		{Args: []string{"show", "x-1", "--json"}, Result: bd.Result{Stderr: []byte("Error: no issue found\n"), ExitCode: 1}},
 	}
 	replay := bdtest.NewReplay(t, recs)
 
@@ -30,7 +31,7 @@ func TestReplayServesTheRecordedOutputOfARecordedCommand(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			if string(got.Stdout) != string(tt.want.Stdout) || string(got.Stderr) != string(tt.want.Stderr) || got.ExitCode != tt.want.ExitCode {
+			if !sameResult(got, tt.want) {
 				t.Errorf("Run(%v) = %+v, want %+v", tt.args, got, tt.want)
 			}
 		})
@@ -38,7 +39,7 @@ func TestReplayServesTheRecordedOutputOfARecordedCommand(t *testing.T) {
 }
 
 func TestReplayRecordsTheCommandsIssued(t *testing.T) {
-	replay := bdtest.NewReplay(t, []bdtest.Recording{{Args: []string{"ready", "--json"}, Stdout: "[]"}})
+	replay := bdtest.NewReplay(t, []bdtest.Recording{{Args: []string{"ready", "--json"}, Result: bd.Result{Stdout: []byte("[]")}}})
 
 	_, _ = replay.Run(context.Background(), "ready", "--json")
 	_, _ = replay.Run(context.Background(), "ready", "--json")
@@ -61,6 +62,12 @@ func TestReplayFailsTheTestWhenACommandHasNoRecording(t *testing.T) {
 	if len(spy.failures) != 1 || !strings.Contains(spy.failures[0], "list --json --all") {
 		t.Errorf("test failures = %q, want one naming the unrecorded command", spy.failures)
 	}
+}
+
+// sameResult reports whether two results carry the same output and exit
+// status, treating nil and empty output alike.
+func sameResult(a, b bd.Result) bool {
+	return bytes.Equal(a.Stdout, b.Stdout) && bytes.Equal(a.Stderr, b.Stderr) && a.ExitCode == b.ExitCode
 }
 
 // failureSpy captures failures reported to a testing.TB so a test can assert

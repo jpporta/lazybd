@@ -14,24 +14,26 @@ import (
 // RecordedCommands are the bd commands whose output from the seeded database
 // is recorded for SeededReplay. A test that needs another command adds it here
 // and regenerates the recordings; recordings are never edited by hand.
-var RecordedCommands = [][]string{
+var RecordedCommands = append([][]string{
 	{"list", "--all", "--json", "-n", "0"},
 	{"ready", "--json", "-n", "0"},
 	{"statuses", "--json"},
-	{"show", "seed-a", "--json", "--include-comments"},
-	{"show", "seed-a.1", "--json", "--include-comments"},
-	{"show", "seed-a.2", "--json", "--include-comments"},
-	{"show", "seed-a.2.1", "--json", "--include-comments"},
-	{"show", "seed-a.2.2", "--json", "--include-comments"},
-	{"show", "seed-a.3", "--json", "--include-comments"},
-	{"show", "seed-a.4", "--json", "--include-comments"},
-	{"show", "seed-a.4.1", "--json", "--include-comments"},
-	{"show", "seed-b", "--json", "--include-comments"},
-	{"show", "seed-b.1", "--json", "--include-comments"},
-	{"show", "seed-b.2", "--json", "--include-comments"},
-	{"show", "seed-c", "--json", "--include-comments"},
-	{"show", "seed-d", "--json", "--include-comments"},
-	{"show", "seed-nope", "--json", "--include-comments"},
+}, showCommands(append(slices.Clone(seededIDs), "seed-nope"))...)
+
+// seededIDs are the ids of every Issue in the seeded database, in the order
+// scripts/seed-db.sh creates them.
+var seededIDs = []string{
+	"seed-a", "seed-a.1", "seed-a.2", "seed-a.2.1", "seed-a.2.2", "seed-a.3", "seed-a.4", "seed-a.4.1",
+	"seed-b", "seed-b.1", "seed-b.2",
+	"seed-c", "seed-d",
+}
+
+func showCommands(ids []string) [][]string {
+	cmds := make([][]string, 0, len(ids))
+	for _, id := range ids {
+		cmds = append(cmds, []string{"show", id, "--json", "--include-comments"})
+	}
+	return cmds
 }
 
 // SeededRecordingsPath is where the recordings of RecordedCommands live,
@@ -50,12 +52,7 @@ func Record(ctx context.Context, runner bd.Runner, commands [][]string) ([]Recor
 		if err != nil {
 			return nil, fmt.Errorf("recording bd %v: %w", args, err)
 		}
-		recs = append(recs, Recording{
-			Args:     slices.Clone(args),
-			Stdout:   string(res.Stdout),
-			Stderr:   string(res.Stderr),
-			ExitCode: res.ExitCode,
-		})
+		recs = append(recs, Recording{Args: slices.Clone(args), Result: res})
 	}
 	return recs, nil
 }
