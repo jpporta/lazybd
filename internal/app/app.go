@@ -128,20 +128,14 @@ func (m Model) View() tea.View {
 	epics := m.epics()
 	epicLines := make([]string, 0, len(epics))
 	for i, entry := range epics {
-		marker, style := "  ", lipgloss.NewStyle()
-		if i == m.selectedEpic {
-			marker, style = "▸ ", selectedStyle
-		}
+		marker, style := rowMarker(i == m.selectedEpic)
 		epicLines = append(epicLines, style.Render(marker+epicLine(entry)))
 	}
 
 	rows := m.issues()
 	issueLines := make([]string, 0, len(rows))
 	for i, row := range rows {
-		marker, style := "  ", lipgloss.NewStyle()
-		if i == m.selectedIssue {
-			marker, style = "▸ ", selectedStyle
-		}
+		marker, style := rowMarker(i == m.selectedIssue)
 		issueLines = append(issueLines, style.Render(marker)+issueLine(row, style))
 	}
 
@@ -152,6 +146,15 @@ func (m Model) View() tea.View {
 		pane("Epics", epicLines, height, m.focus == epicsPane),
 		pane("Issues", issueLines, height, m.focus == issuesPane),
 	) + "\n")
+}
+
+// rowMarker returns the marker that starts a pane row and the style the row is
+// drawn in: the selected row is marked and highlighted.
+func rowMarker(selected bool) (marker string, style lipgloss.Style) {
+	if selected {
+		return "▸ ", selectedStyle
+	}
+	return "  ", lipgloss.NewStyle()
 }
 
 // pane renders a bordered pane: heading above lines, height lines tall
