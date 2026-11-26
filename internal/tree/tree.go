@@ -1,4 +1,5 @@
-// Package tree turns a beads Snapshot into what the panes show. It is pure logic: no bd, no rendering.
+// Package tree turns a beads Snapshot into what the panes show. It is pure
+// logic: no bd, no rendering.
 package tree
 
 import (
@@ -37,33 +38,30 @@ func Epics(snap beads.Snapshot) []EpicEntry {
 			continue
 		}
 		entry := EpicEntry{Epic: issue}
-		anyVisible := !issue.Closed
-		for _, d := range descendants(children, issue.ID) {
-			entry.Total++
-			if d.Closed {
-				entry.Closed++
-			}
-			anyVisible = anyVisible || !d.Closed
-		}
-		if anyVisible {
+		entry.Closed, entry.Total = progress(descendants(children, issue.ID))
+		if !issue.Closed || entry.Closed < entry.Total {
 			entries = append(entries, entry)
 		}
 	}
 	slices.SortFunc(entries, func(a, b EpicEntry) int { return cmp.Compare(a.Epic.ID, b.Epic.ID) })
 
 	noEpic := EpicEntry{NoEpic: true}
-	anyVisible := false
-	for _, issue := range noEpicIssues(snap) {
-		noEpic.Total++
-		if issue.Closed {
-			noEpic.Closed++
-		}
-		anyVisible = anyVisible || !issue.Closed
-	}
-	if anyVisible {
+	noEpic.Closed, noEpic.Total = progress(noEpicIssues(snap))
+	if noEpic.Closed < noEpic.Total {
 		entries = append(entries, noEpic)
 	}
 	return entries
+}
+
+// progress counts how many of issues are Closed out of the total. Fewer Closed
+// than total means at least one of them is visible.
+func progress(issues []beads.Issue) (closed, total int) {
+	for _, issue := range issues {
+		if issue.Closed {
+			closed++
+		}
+	}
+	return closed, len(issues)
 }
 
 // noEpicIssues returns the Issues that are neither an Epic nor beneath one.
