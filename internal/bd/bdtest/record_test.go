@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
@@ -13,11 +14,40 @@ import (
 // recordings must give the same output for every recorded command, once the
 // real output is normalised the way recordings are.
 func TestEveryRecordedReadGivesTheSameOutputThroughBothRunners(t *testing.T) {
-	fresh, err := bdtest.Record(context.Background(), bdtest.SeededExec(bdtest.Seed(t)), bdtest.RecordedCommands)
+	tests := []struct {
+		name     string
+		runner   func(t *testing.T) bd.Runner
+		commands [][]string
+		replay   func(t testing.TB) *bdtest.Replay
+	}{
+		{
+			name:     "seeded database",
+			runner:   func(t *testing.T) bd.Runner { return bdtest.SeededExec(bdtest.Seed(t)) },
+			commands: bdtest.RecordedCommands,
+			replay:   bdtest.SeededReplay,
+		},
+		{
+			name:     "no database",
+			runner:   func(t *testing.T) bd.Runner { return bdtest.NoDatabaseExec(bdtest.NoDatabase(t)) },
+			commands: bdtest.NoDatabaseCommands,
+			replay:   bdtest.NoDatabaseReplay,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertSameOutputThroughBothRunners(t, tt.runner(t), tt.commands, tt.replay(t))
+		})
+	}
+}
+
+// assertSameOutputThroughBothRunners records commands through the real bd
+// runner and checks each against the committed recording replay serves.
+func assertSameOutputThroughBothRunners(t *testing.T, real bd.Runner, commands [][]string, replay *bdtest.Replay) {
+	t.Helper()
+	fresh, err := bdtest.Record(context.Background(), real, commands)
 	if err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	replay := bdtest.SeededReplay(t)
 
 	for _, rec := range fresh {
 		t.Run(strings.Join(rec.Args, " "), func(t *testing.T) {
@@ -36,6 +66,14 @@ func TestEveryRecordedReadGivesTheSameOutputThroughBothRunners(t *testing.T) {
 func TestSeededRecordingsCoverEveryRecordedCommand(t *testing.T) {
 	replay := bdtest.SeededReplay(t)
 	for _, args := range bdtest.RecordedCommands {
+		// A missing recording fails this test through the replay runner.
+		_, _ = replay.Run(context.Background(), args...)
+	}
+}
+
+func TestNoDatabaseRecordingsCoverEveryNoDatabaseCommand(t *testing.T) {
+	replay := bdtest.NoDatabaseReplay(t)
+	for _, args := range bdtest.NoDatabaseCommands {
 		// A missing recording fails this test through the replay runner.
 		_, _ = replay.Run(context.Background(), args...)
 	}

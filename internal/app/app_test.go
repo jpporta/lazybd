@@ -228,3 +228,65 @@ func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
 		t.Errorf("all-Closed Epic is listed: %q\nscreen:\n%s", line, s.screen())
 	}
 }
+
+// missingBd returns a runner whose bd binary does not exist, so bd cannot be
+// started, as when it is not installed.
+func missingBd(t *testing.T) bd.Runner {
+	return bd.Exec{Path: filepath.Join(t.TempDir(), "bd")}
+}
+
+// errorScreens are the two ways lazybd can have nothing to show, each with
+// the runner that produces it and what its screen must say, headline first.
+var errorScreens = []struct {
+	name   string
+	runner func(t *testing.T) bd.Runner
+	says   []string
+}{
+	{
+		name:   "bd cannot be run",
+		runner: missingBd,
+		says:   []string{"lazybd could not run bd", "Install beads", "bd is on your PATH"},
+	},
+	{
+		name:   "there is no beads database",
+		runner: func(t *testing.T) bd.Runner { return bdtest.NoDatabaseReplay(t) },
+		says:   []string{"No beads database found", "Run bd init"},
+	},
+}
+
+func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
+	for i, tt := range errorScreens {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, tt.runner(t))
+
+			for _, want := range tt.says {
+				if s.line(want) == "" {
+					t.Errorf("screen does not say %q:\n%s", want, s.screen())
+				}
+			}
+			// Each screen gives its own reason, not the other one's.
+			for j, other := range errorScreens {
+				if j != i && s.line(other.says[0]) != "" {
+					t.Errorf("screen also says %q:\n%s", other.says[0], s.screen())
+				}
+			}
+			if s.line("Epics") != "" {
+				t.Errorf("screen shows the Epics pane:\n%s", s.screen())
+			}
+		})
+	}
+}
+
+func TestQQuitsFromAnErrorScreen(t *testing.T) {
+	for _, tt := range errorScreens {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, tt.runner(t))
+
+			s.press("q")
+
+			if !s.quit {
+				t.Errorf("lazybd did not quit on q from this screen:\n%s", s.screen())
+			}
+		})
+	}
+}
