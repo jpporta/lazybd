@@ -124,15 +124,38 @@ var (
 	focusedPaneStyle = lipgloss.NewStyle().Border(lipgloss.ThickBorder()).Padding(0, 1)
 )
 
-// issueLine renders one Issues pane row, indented by its depth: id, title,
-// priority and Assignee, with every part styled from base.
+// statusColours gives each of beads' built-in statuses its own colour, from
+// the terminal's 16-colour palette so it follows the user's theme. A custom
+// status is drawn in the default colour.
+var statusColours = map[string]string{
+	"open":        "4",  // blue
+	"in_progress": "3",  // yellow
+	"blocked":     "1",  // red
+	"deferred":    "5",  // magenta
+	"closed":      "2",  // green
+	"pinned":      "6",  // cyan
+	"hooked":      "13", // bright magenta
+}
+
+// issueLine renders one Issues pane row, indented by its depth: status
+// symbol, id, title, priority and Assignee, with every part styled from base.
 func issueLine(row tree.Row, base lipgloss.Style) string {
 	issue := row.Issue
+	symbol, symbolStyle := issue.StatusIcon, base
+	if symbol == "" {
+		symbol = "?"
+	}
+	if colour, ok := statusColours[issue.Status]; ok {
+		symbolStyle = base.Foreground(lipgloss.Color(colour))
+	}
 	assignee := base.Render(issue.Assignee)
 	if issue.Assignee == "" {
 		assignee = base.Inherit(unassignedStyle).Render("unassigned")
 	}
-	return base.Render(fmt.Sprintf("%s%s  %s  P%d  ", strings.Repeat("  ", row.Depth), issue.ID, issue.Title, issue.Priority)) + assignee
+	return base.Render(strings.Repeat("  ", row.Depth)) +
+		symbolStyle.Render(symbol) +
+		base.Render(fmt.Sprintf(" %s  %s  P%d  ", issue.ID, issue.Title, issue.Priority)) +
+		assignee
 }
 
 // epicLine renders one Epics pane entry: title, status and how many of its

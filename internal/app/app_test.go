@@ -253,6 +253,56 @@ func TestEachIssueRowShowsItsPriorityAndAssignee(t *testing.T) {
 	}
 }
 
+func TestEachStatusHasADistinctSymbolAndColour(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	// In seed-a's tree, seed-a.2.1 is in_progress, seed-a.2.2 open and
+	// seed-a.4 Closed (shown above its Child that is not Closed). None of them
+	// is the selected row, whose styling would differ.
+	symbols, colours := map[string]string{}, map[string]string{}
+	for _, id := range []string{"seed-a.2.1", "seed-a.2.2", "seed-a.4"} {
+		symbol, colour := s.statusMark(id)
+		if symbol == "" {
+			t.Fatalf("row %s has no status symbol\nscreen:\n%s", id, s.screen())
+		}
+		if other, ok := symbols[symbol]; ok {
+			t.Errorf("%s and %s share the status symbol %q", other, id, symbol)
+		}
+		if other, ok := colours[colour]; ok {
+			t.Errorf("%s and %s share the status colour %q", other, id, colour)
+		}
+		symbols[symbol], colours[colour] = id, id
+	}
+}
+
+// statusMark returns the status symbol drawn before id in the Issues pane and
+// the terminal escape sequence that styles it: the text between the last
+// escape sequence's introducer before the symbol and the symbol itself.
+func (s *session) statusMark(id string) (symbol, style string) {
+	plain := s.paneLine("Issues", id+" ")
+	before := strings.TrimRight(plain[:strings.Index(plain, id)], " ")
+	r, _ := utf8.DecodeLastRuneInString(before)
+	if r == utf8.RuneError || r == ' ' || r == []rune(selectionMarker)[0] {
+		return "", ""
+	}
+	symbol = string(r)
+	for l := range strings.Lines(s.model.View().Content) {
+		at := strings.Index(l, id+" ")
+		if at < 0 {
+			continue
+		}
+		mark := strings.LastIndex(l[:at], symbol)
+		if mark < 0 {
+			return symbol, ""
+		}
+		if esc := strings.LastIndex(l[:mark], "\x1b["); esc >= 0 {
+			style = l[esc:mark]
+		}
+		return symbol, style
+	}
+	return symbol, ""
+}
+
 func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
