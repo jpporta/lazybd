@@ -60,16 +60,18 @@ func (e Exec) Run(ctx context.Context, args ...string) (Result, error) {
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
+	if err == nil {
+		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}, nil
+	}
+	// A context that expires after bd exited cleanly did not cut the run short.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return Result{}, fmt.Errorf("running bd %v: %w", args, ctxErr)
 	}
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil:
 	case errors.As(err, &exitErr):
 		return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exitErr.ExitCode()}, nil
 	default:
 		return Result{}, fmt.Errorf("running bd %v: %w: %w", args, ErrNotRunnable, err)
 	}
-	return Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}, nil
 }
