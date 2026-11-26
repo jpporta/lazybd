@@ -278,6 +278,8 @@ func TestEachStatusHasADistinctSymbolAndColour(t *testing.T) {
 // statusMark returns the status symbol drawn before id in the Issues pane and
 // the terminal escape sequence that styles it: the text between the last
 // escape sequence's introducer before the symbol and the symbol itself.
+// It reads the raw View content rather than screen(), which strips escape
+// sequences: a status's colour exists only in those sequences.
 func (s *session) statusMark(id string) (symbol, style string) {
 	plain := s.paneLine("Issues", id+" ")
 	before := strings.TrimRight(plain[:strings.Index(plain, id)], " ")
