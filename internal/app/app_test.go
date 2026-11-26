@@ -192,7 +192,7 @@ func TestTheSnapshotIsLoadedWithOneUnlimitedListCallIncludingClosedIssues(t *tes
 
 	var lists []string
 	for _, call := range replay.Calls() {
-		if call[0] == "list" {
+		if len(call) > 0 && call[0] == "list" {
 			lists = append(lists, strings.Join(call, " "))
 		}
 	}
