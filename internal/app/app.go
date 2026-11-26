@@ -62,6 +62,10 @@ func (m Model) View() tea.View {
 	}
 	var b strings.Builder
 	for _, entry := range tree.Epics(m.snapshot, m.filters) {
+		if entry.NoEpic {
+			fmt.Fprintf(&b, "(no epic)  %d/%d\n", entry.Closed, entry.Total)
+			continue
+		}
 		fmt.Fprintf(&b, "%s  %s  %d/%d\n", entry.Epic.Title, entry.Epic.Status, entry.Closed, entry.Total)
 	}
 	return tea.NewView(b.String())

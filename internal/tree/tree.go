@@ -61,7 +61,46 @@ func Epics(snap beads.Snapshot, f Filters) []EpicEntry {
 		}
 	}
 	slices.SortFunc(entries, func(a, b EpicEntry) int { return cmp.Compare(a.Epic.ID, b.Epic.ID) })
+
+	noEpic := EpicEntry{NoEpic: true}
+	anyVisible := false
+	for _, issue := range noEpicIssues(snap) {
+		noEpic.Total++
+		if issue.Closed {
+			noEpic.Closed++
+		}
+		anyVisible = anyVisible || f.visible(issue)
+	}
+	if anyVisible {
+		entries = append(entries, noEpic)
+	}
 	return entries
+}
+
+// noEpicIssues returns the Issues that are neither an Epic nor beneath one.
+func noEpicIssues(snap beads.Snapshot) []beads.Issue {
+	byID := make(map[string]beads.Issue, len(snap.Issues))
+	for _, issue := range snap.Issues {
+		byID[issue.ID] = issue
+	}
+	underEpic := func(issue beads.Issue) bool {
+		// seen guards against a parent cycle in a damaged database.
+		seen := map[string]bool{}
+		for id := issue.Parent; id != "" && !seen[id]; id = byID[id].Parent {
+			seen[id] = true
+			if byID[id].IsEpic() {
+				return true
+			}
+		}
+		return false
+	}
+	var out []beads.Issue
+	for _, issue := range snap.Issues {
+		if !issue.IsEpic() && !underEpic(issue) {
+			out = append(out, issue)
+		}
+	}
+	return out
 }
 
 // descendants returns every Issue beneath id, at every depth.

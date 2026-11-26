@@ -86,6 +86,17 @@ func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T)
 	}
 }
 
+func TestANoEpicEntryIsListedAfterTheEpicsWhenNoEpicIssuesExist(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	// seed-c and seed-d are No-epic Issues, neither of them Closed.
+	screen := s.screen()
+	epic, noEpic := strings.Index(screen, "Checkout redesign"), strings.Index(screen, "(no epic)")
+	if noEpic < 0 || noEpic < epic {
+		t.Errorf("screen does not list \"(no epic)\" after the Epics:\n%s", screen)
+	}
+}
+
 func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
