@@ -61,7 +61,7 @@ go run ./internal/bd/bdtest/rerecord    # regenerate internal/bd/bdtest/recordin
 go install .                            # install the lazybd binary
 ```
 
-- Modules: `internal/bd` (runner seam), `internal/beads` (gateway: every bd flag and all JSON decoding), `internal/tree` (pure logic from a snapshot and filters to what the panes list), `internal/app` (the Bubble Tea model, which talks only to the gateway and the tree).
+- Modules: `internal/bd` (runner seam), `internal/beads` (gateway: every bd flag and all JSON decoding), `internal/tree` (pure logic from a snapshot to what the panes list), `internal/app` (the Bubble Tea model, which talks only to the gateway and the tree).
 - Application tests in `internal/app` drive lazybd as a user does: `launch` builds the whole application with only the runner substituted, `press` sends keys, and tests assert only on `screen()` text and the replay runner's `Calls()`. Follow that pattern rather than reaching into the model.
 
 - Every bd access from application code goes through the `bd.Runner` seam in `internal/bd` (docs/adr/0001). Test seeding is the exception: it runs `scripts/seed-db.sh`. Tests substitute `bdtest.SeededReplay(t)`, which serves output recorded from the seeded database and fails the test on any bd command it has no recording for.

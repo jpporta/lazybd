@@ -15,12 +15,10 @@ import (
 
 // Issue is one Issue in a Snapshot.
 type Issue struct {
-	ID       string
-	Title    string
-	Status   string
-	Type     string
-	Assignee string
-	Priority int
+	ID     string
+	Title  string
+	Status string
+	Type   string
 	// Parent is the id of the Issue this one is a Child of, or "".
 	Parent string
 	// Closed reports whether Status is in beads' done category.
@@ -75,14 +73,12 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 	snap := Snapshot{Issues: make([]Issue, 0, len(listed))}
 	for _, l := range listed {
 		snap.Issues = append(snap.Issues, Issue{
-			ID:       l.ID,
-			Title:    l.Title,
-			Status:   l.Status,
-			Type:     l.Type,
-			Assignee: l.Assignee,
-			Priority: l.Priority,
-			Parent:   l.parent(),
-			Closed:   done[l.Status],
+			ID:     l.ID,
+			Title:  l.Title,
+			Status: l.Status,
+			Type:   l.Type,
+			Parent: l.parent(),
+			Closed: done[l.Status],
 		})
 	}
 	return snap, nil
@@ -94,8 +90,6 @@ type listedIssue struct {
 	Title        string `json:"title"`
 	Status       string `json:"status"`
 	Type         string `json:"issue_type"`
-	Assignee     string `json:"assignee"`
-	Priority     int    `json:"priority"`
 	Dependencies []struct {
 		DependsOn string `json:"depends_on_id"`
 		Type      string `json:"type"`

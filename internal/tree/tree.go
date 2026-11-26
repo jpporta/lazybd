@@ -1,5 +1,4 @@
-// Package tree turns a beads Snapshot and the active filters into what the
-// panes show. It is pure logic: no bd, no rendering.
+// Package tree turns a beads Snapshot into what the panes show. It is pure logic: no bd, no rendering.
 package tree
 
 import (
@@ -21,20 +20,10 @@ type EpicEntry struct {
 	Closed, Total int
 }
 
-// Filters are the view filters that decide which Issues are visible.
-type Filters struct {
-	// ShowClosed makes Closed Issues visible; they are hidden by default.
-	ShowClosed bool
-}
-
-// visible reports whether issue passes f on its own, ignoring descendants.
-func (f Filters) visible(issue beads.Issue) bool {
-	return f.ShowClosed || !issue.Closed
-}
-
 // Epics returns the Epics pane's entries: every Top-level Epic ordered by id.
-// A Top-level Epic is left out when it and all its descendants are hidden by f.
-func Epics(snap beads.Snapshot, f Filters) []EpicEntry {
+// Closed Issues are hidden, so a Top-level Epic is left out when it and all its
+// descendants are Closed.
+func Epics(snap beads.Snapshot) []EpicEntry {
 	children := map[string][]beads.Issue{}
 	for _, issue := range snap.Issues {
 		if issue.Parent != "" {
@@ -48,13 +37,13 @@ func Epics(snap beads.Snapshot, f Filters) []EpicEntry {
 			continue
 		}
 		entry := EpicEntry{Epic: issue}
-		anyVisible := f.visible(issue)
+		anyVisible := !issue.Closed
 		for _, d := range descendants(children, issue.ID) {
 			entry.Total++
 			if d.Closed {
 				entry.Closed++
 			}
-			anyVisible = anyVisible || f.visible(d)
+			anyVisible = anyVisible || !d.Closed
 		}
 		if anyVisible {
 			entries = append(entries, entry)
@@ -69,7 +58,7 @@ func Epics(snap beads.Snapshot, f Filters) []EpicEntry {
 		if issue.Closed {
 			noEpic.Closed++
 		}
-		anyVisible = anyVisible || f.visible(issue)
+		anyVisible = anyVisible || !issue.Closed
 	}
 	if anyVisible {
 		entries = append(entries, noEpic)

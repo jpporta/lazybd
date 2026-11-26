@@ -22,7 +22,6 @@ type Model struct {
 
 	snapshot beads.Snapshot
 	err      error
-	filters  tree.Filters
 	// selected is the index of the selected Epics pane entry.
 	selected int
 }
@@ -69,9 +68,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// epics returns the Epics pane's entries under the active filters.
+// epics returns the Epics pane's entries.
 func (m Model) epics() []tree.EpicEntry {
-	return tree.Epics(m.snapshot, m.filters)
+	return tree.Epics(m.snapshot)
 }
 
 // View renders the screen.
