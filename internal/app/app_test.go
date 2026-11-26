@@ -303,6 +303,67 @@ func (s *session) statusMark(id string) (symbol, style string) {
 	return symbol, ""
 }
 
+func TestHAndLMoveFocusBetweenPanesAndTheFocusedPaneIsMarked(t *testing.T) {
+	tests := []struct {
+		name    string
+		keys    string
+		focused string
+	}{
+		{name: "the Epics pane is focused at launch", keys: "", focused: "Epics"},
+		{name: "l focuses the Issues pane", keys: "l", focused: "Issues"},
+		{name: "h focuses the Epics pane again", keys: "lh", focused: "Epics"},
+		{name: "h stops at the Epics pane", keys: "h", focused: "Epics"},
+		{name: "l stops at the Issues pane", keys: "ll", focused: "Issues"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			s.press(tt.keys)
+
+			for _, heading := range []string{"Epics", "Issues"} {
+				_, focused, ok := s.pane(heading)
+				if !ok {
+					t.Fatalf("no %s pane on screen:\n%s", heading, s.screen())
+				}
+				if want := heading == tt.focused; focused != want {
+					t.Errorf("after %q the %s pane focused = %t, want %t\nscreen:\n%s", tt.keys, heading, focused, want, s.screen())
+				}
+			}
+		})
+	}
+}
+
+func TestJAndKMoveTheSelectionThroughTheIssuesPaneWhenItIsFocused(t *testing.T) {
+	tests := []struct {
+		name          string
+		keys          string
+		selectedIssue string
+		selectedEpic  string
+	}{
+		{name: "the first row is selected", keys: "l", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
+		{name: "j selects the next row, nested ones included", keys: "ljj", selectedIssue: "seed-a.2.1", selectedEpic: "Checkout redesign"},
+		{name: "j stops at the last row", keys: "ljjjjjjj", selectedIssue: "seed-a.4.1", selectedEpic: "Checkout redesign"},
+		{name: "k selects the previous row", keys: "ljjk", selectedIssue: "seed-a.2 ", selectedEpic: "Checkout redesign"},
+		{name: "k stops at the first row", keys: "lk", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
+		{name: "a new Epic selection starts at its first row", keys: "ljjhjkl", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			s.press(tt.keys)
+
+			if line := s.paneLine("Issues", selectionMarker); !strings.Contains(line, tt.selectedIssue) {
+				t.Errorf("after %q the selected Issues row is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selectedIssue, s.screen())
+			}
+			if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, tt.selectedEpic) {
+				t.Errorf("after %q the selected Epics entry is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selectedEpic, s.screen())
+			}
+		})
+	}
+}
+
 func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 

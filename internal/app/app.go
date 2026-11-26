@@ -22,9 +22,20 @@ type Model struct {
 
 	snapshot beads.Snapshot
 	err      error
-	// selected is the index of the selected Epics pane entry.
-	selected int
+	focus    focus
+	// selectedEpic is the index of the selected Epics pane entry.
+	selectedEpic int
+	// selectedIssue is the index of the selected Issues pane row.
+	selectedIssue int
 }
+
+// focus is the pane that j and k act on.
+type focus int
+
+const (
+	epicsPane focus = iota
+	issuesPane
+)
 
 // New returns the application reading beads through runner. ctx bounds every
 // bd call the application makes.
@@ -57,20 +68,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "h":
+			m.focus = epicsPane
+		case "l":
+			m.focus = issuesPane
 		case "j":
-			// The outer max keeps the selection on the first entry while
-			// the Epics pane is empty, as it is before the snapshot loads.
-			m.selected = max(min(m.selected+1, len(m.epics())-1), 0)
+			m = m.move(+1)
 		case "k":
-			m.selected = max(m.selected-1, 0)
+			m = m.move(-1)
 		}
 	}
 	return m, nil
 }
 
+// move moves the selection in the focused pane by delta, staying within the
+// pane. A new Epics pane selection starts the Issues pane at its first row.
+func (m Model) move(delta int) Model {
+	// The outer max keeps the selection on the first entry while the pane is
+	// empty, as it is before the snapshot loads.
+	switch m.focus {
+	case epicsPane:
+		m.selectedEpic = max(min(m.selectedEpic+delta, len(m.epics())-1), 0)
+		m.selectedIssue = 0
+	case issuesPane:
+		m.selectedIssue = max(min(m.selectedIssue+delta, len(m.issues())-1), 0)
+	}
+	return m
+}
+
 // epics returns the Epics pane's entries.
 func (m Model) epics() []tree.EpicEntry {
 	return tree.Epics(m.snapshot)
+}
+
+// issues returns the Issues pane's rows for the selected Epics pane entry.
+func (m Model) issues() []tree.Row {
+	epics := m.epics()
+	if m.selectedEpic >= len(epics) {
+		return nil
+	}
+	return tree.Issues(m.snapshot, epics[m.selectedEpic])
 }
 
 // View renders the screen.
@@ -82,31 +119,33 @@ func (m Model) View() tea.View {
 	epicLines := make([]string, 0, len(epics))
 	for i, entry := range epics {
 		marker, style := "  ", lipgloss.NewStyle()
-		if i == m.selected {
+		if i == m.selectedEpic {
 			marker, style = "▸ ", selectedStyle
 		}
 		epicLines = append(epicLines, style.Render(marker+epicLine(entry)))
 	}
 
-	var issueLines []string
-	if m.selected < len(epics) {
-		for _, row := range tree.Issues(m.snapshot, epics[m.selected]) {
-			issueLines = append(issueLines, issueLine(row, lipgloss.NewStyle()))
+	rows := m.issues()
+	issueLines := make([]string, 0, len(rows))
+	for i, row := range rows {
+		marker, style := "  ", lipgloss.NewStyle()
+		if i == m.selectedIssue {
+			marker, style = "▸ ", selectedStyle
 		}
+		issueLines = append(issueLines, style.Render(marker)+issueLine(row, style))
 	}
 
 	// Both panes are as tall as the longer one, so their borders line up: a
 	// heading line, the rows, and the top and bottom borders.
 	height := 1 + max(len(epicLines), len(issueLines)) + 2
 	return tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top,
-		pane("Epics", epicLines, height, true),
-		pane("Issues", issueLines, height, false),
+		pane("Epics", epicLines, height, m.focus == epicsPane),
+		pane("Issues", issueLines, height, m.focus == issuesPane),
 	) + "\n")
 }
 
 // pane renders a bordered pane: heading above lines, height lines tall
-// including its borders.
-// The focused pane has a heavy border.
+// including its borders. The focused pane has a heavy border.
 func pane(heading string, lines []string, height int, focused bool) string {
 	style := paneStyle
 	if focused {
