@@ -21,6 +21,7 @@ type Model struct {
 
 	snapshot beads.Snapshot
 	err      error
+	filters  tree.Filters
 }
 
 // New returns the application reading beads through runner. ctx bounds every
@@ -60,7 +61,7 @@ func (m Model) View() tea.View {
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}
 	var b strings.Builder
-	for _, entry := range tree.Epics(m.snapshot) {
+	for _, entry := range tree.Epics(m.snapshot, m.filters) {
 		fmt.Fprintf(&b, "%s  %s  %d/%d\n", entry.Epic.Title, entry.Epic.Status, entry.Closed, entry.Total)
 	}
 	return tea.NewView(b.String())

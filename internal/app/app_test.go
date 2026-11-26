@@ -85,3 +85,12 @@ func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T)
 		}
 	}
 }
+
+func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	// seed-b and both its Children are Closed.
+	if line := s.line("Onboarding tour"); line != "" {
+		t.Errorf("all-Closed Epic is listed: %q\nscreen:\n%s", line, s.screen())
+	}
+}
