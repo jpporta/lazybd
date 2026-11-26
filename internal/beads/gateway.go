@@ -19,7 +19,14 @@ type Issue struct {
 	ID     string
 	Title  string
 	Status string
-	Type   string
+	// StatusIcon is the symbol beads gives Status, or "" for a status the
+	// repository does not define.
+	StatusIcon string
+	Type       string
+	// Priority runs from 0, the most urgent, to 4.
+	Priority int
+	// Assignee is the Issue's one Assignee, or "" when it has none.
+	Assignee string
 	// Parent is the id of the Issue this one is a Child of, or "".
 	Parent string
 	// Closed reports whether Status is in beads' done category.
@@ -62,7 +69,8 @@ func NewGateway(runner bd.Runner) Gateway {
 var listArgs = []string{"list", "--all", "--json", "-n", "0"}
 
 // LoadSnapshot loads every Issue with one unlimited list call, and the
-// repository's statuses to tell which Issues are Closed.
+// repository's statuses to tell which Issues are Closed and give each status
+// its symbol.
 //
 // Outcomes:
 //
@@ -72,7 +80,7 @@ var listArgs = []string{"list", "--all", "--json", "-n", "0"}
 //	bd cannot be run            -> error wrapping bd.ErrNotRunnable
 //	bd prints unexpected output -> error describing the decoding failure
 func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
-	done, err := g.doneStatuses(ctx)
+	statuses, err := g.statuses(ctx)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("loading snapshot: %w", err)
 	}
@@ -83,12 +91,15 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 	snap := Snapshot{Issues: make([]Issue, 0, len(listed))}
 	for _, l := range listed {
 		snap.Issues = append(snap.Issues, Issue{
-			ID:     l.ID,
-			Title:  l.Title,
-			Status: l.Status,
-			Type:   l.Type,
-			Parent: l.parent(),
-			Closed: done[l.Status],
+			ID:         l.ID,
+			Title:      l.Title,
+			Status:     l.Status,
+			StatusIcon: statuses[l.Status].Icon,
+			Type:       l.Type,
+			Priority:   l.Priority,
+			Assignee:   l.Assignee,
+			Parent:     l.parent(),
+			Closed:     statuses[l.Status].Category == "done",
 		})
 	}
 	return snap, nil
@@ -100,6 +111,8 @@ type listedIssue struct {
 	Title        string `json:"title"`
 	Status       string `json:"status"`
 	Type         string `json:"issue_type"`
+	Priority     int    `json:"priority"`
+	Assignee     string `json:"assignee"`
 	Dependencies []struct {
 		DependsOn string `json:"depends_on_id"`
 		Type      string `json:"type"`
@@ -117,26 +130,27 @@ func (l listedIssue) parent() string {
 	return ""
 }
 
-// doneStatuses returns the names of the statuses in beads' done category.
-func (g Gateway) doneStatuses(ctx context.Context) (map[string]bool, error) {
-	type status struct {
-		Name     string `json:"name"`
-		Category string `json:"category"`
-	}
-	var statuses struct {
+// status is one of the repository's statuses as bd statuses --json prints it.
+type status struct {
+	Name     string `json:"name"`
+	Icon     string `json:"icon"`
+	Category string `json:"category"`
+}
+
+// statuses returns the repository's statuses, built-in and custom, by name.
+func (g Gateway) statuses(ctx context.Context) (map[string]status, error) {
+	var listed struct {
 		BuiltIn []status `json:"built_in_statuses"`
 		Custom  []status `json:"custom_statuses"`
 	}
-	if err := g.readJSON(ctx, &statuses, "statuses", "--json"); err != nil {
+	if err := g.readJSON(ctx, &listed, "statuses", "--json"); err != nil {
 		return nil, err
 	}
-	done := map[string]bool{}
-	for _, s := range append(statuses.BuiltIn, statuses.Custom...) {
-		if s.Category == "done" {
-			done[s.Name] = true
-		}
+	byName := map[string]status{}
+	for _, s := range append(listed.BuiltIn, listed.Custom...) {
+		byName[s.Name] = s
 	}
-	return done, nil
+	return byName, nil
 }
 
 // readJSON runs bd with args and decodes its standard output into v.
