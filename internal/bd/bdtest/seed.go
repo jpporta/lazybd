@@ -4,10 +4,8 @@
 package bdtest
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -23,8 +21,13 @@ import (
 const MeName = "Dana Seed"
 
 // seededEnv keeps the caller's environment from redirecting bd to another
-// database or overriding the seeded identity.
-var seededEnv = []string{"BEADS_DIR=", "BEADS_DB=", "BEADS_ACTOR=", "NO_COLOR=1"}
+// database or overriding the seeded identity, and keeps bd from prompting or
+// colouring its output. bd treats an empty variable as unset.
+//
+// scripts/seed-db.sh must also run on its own, so it isolates itself the same
+// way: it unsets every variable emptied here and exports every other one.
+// TestSeededEnvMatchesTheSeedScript pins the two together.
+var seededEnv = []string{"BEADS_DIR=", "BEADS_DB=", "BEADS_ACTOR=", "BD_NON_INTERACTIVE=1", "NO_COLOR=1"}
 
 // SeededExec returns a runner executing the real bd in a seeded directory.
 func SeededExec(dir string) bd.Exec {
@@ -52,19 +55,29 @@ func Seed(t testing.TB) string {
 // SeedInto runs scripts/seed-db.sh to create the seeded database in dir, which
 // must not exist or be empty, and returns the resolved directory.
 func SeedInto(ctx context.Context, dir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "sh", seedScript(), dir)
-	cmd.Env = append(os.Environ(), seededEnv...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("seeding bd database in %s: %w\n%s", dir, err, stderr.String())
+	res, err := bd.Exec{Path: "sh", Env: seededEnv}.Run(ctx, repoFile(seedScriptPath), dir)
+	if err != nil {
+		return "", fmt.Errorf("seeding bd database in %s: %w", dir, err)
 	}
-	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("seeding bd database in %s: %s exited with status %d\n%s", dir, seedScriptPath, res.ExitCode, res.Stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(res.Stdout)), "\n")
 	return lines[len(lines)-1], nil
 }
 
-func seedScript() string {
+// seedScriptPath is the seed script, relative to the repository root.
+const seedScriptPath = "scripts/seed-db.sh"
+
+// SeededRecordingsFile returns the path of the committed recordings file that
+// SeededReplay serves, for the command that regenerates it.
+func SeededRecordingsFile() string {
+	return repoFile(filepath.Join("internal", "bd", "bdtest", seededRecordingsPath))
+}
+
+// repoFile returns the path of a file given relative to the repository root,
+// located from this source file.
+func repoFile(rel string) string {
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "scripts", "seed-db.sh")
+	return filepath.Join(filepath.Dir(file), "..", "..", "..", rel)
 }

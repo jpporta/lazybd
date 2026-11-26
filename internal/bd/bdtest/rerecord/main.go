@@ -14,13 +14,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
 func main() {
-	out := flag.String("out", defaultOut(), "file to write the recordings to")
+	out := flag.String("out", bdtest.SeededRecordingsFile(), "file to write the recordings to")
 	flag.Parse()
 	if err := run(context.Background(), *out); err != nil {
 		fmt.Fprintln(os.Stderr, "rerecord:", err)
@@ -52,10 +51,4 @@ func run(ctx context.Context, out string) error {
 	}
 	fmt.Printf("wrote %d recordings to %s\n", len(recs), out)
 	return nil
-}
-
-// defaultOut locates the recordings file next to the bdtest package source.
-func defaultOut() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", bdtest.SeededRecordingsPath)
 }

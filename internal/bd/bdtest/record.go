@@ -36,9 +36,9 @@ func showCommands(ids []string) [][]string {
 	return cmds
 }
 
-// SeededRecordingsPath is where the recordings of RecordedCommands live,
+// seededRecordingsPath is where the recordings of RecordedCommands live,
 // relative to this package's directory.
-const SeededRecordingsPath = "recordings/seeded.json"
+const seededRecordingsPath = "recordings/seeded.json"
 
 //go:embed recordings/seeded.json
 var seededRecordings []byte
@@ -63,7 +63,7 @@ func SeededReplay(t testing.TB) *Replay {
 	t.Helper()
 	var recs []Recording
 	if err := json.Unmarshal(seededRecordings, &recs); err != nil {
-		t.Fatalf("decoding %s: %v", SeededRecordingsPath, err)
+		t.Fatalf("decoding %s: %v", seededRecordingsPath, err)
 	}
 	return NewReplay(t, recs)
 }
