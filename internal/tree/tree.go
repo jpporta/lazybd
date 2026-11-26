@@ -5,6 +5,8 @@ package tree
 import (
 	"cmp"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/jpporta/lazybd/internal/beads"
 )
@@ -22,7 +24,8 @@ type EpicEntry struct {
 	Closed, Total int
 }
 
-// Epics returns the Epics pane's entries: every Top-level Epic ordered by id.
+// Epics returns the Epics pane's entries: every Top-level Epic ordered by id
+// (see compareIDs).
 // Closed Issues are hidden, so a Top-level Epic is left out when it and all its
 // descendants are Closed.
 func Epics(snap beads.Snapshot) []EpicEntry {
@@ -44,7 +47,7 @@ func Epics(snap beads.Snapshot) []EpicEntry {
 			entries = append(entries, entry)
 		}
 	}
-	slices.SortFunc(entries, func(a, b EpicEntry) int { return cmp.Compare(a.Epic.ID, b.Epic.ID) })
+	slices.SortFunc(entries, func(a, b EpicEntry) int { return byID(a.Epic, b.Epic) })
 
 	noEpic := EpicEntry{NoEpic: true}
 	noEpic.Closed, noEpic.Total = progress(noEpicIssues(snap))
@@ -64,7 +67,7 @@ type Row struct {
 
 // Issues returns the Issues pane's rows for entry: the descendants of its
 // Epic, or the No-epic Issues, as a tree in depth-first order with siblings
-// ordered by id. Closed Issues are hidden, except a Closed Issue with a
+// ordered by id (see compareIDs). Closed Issues are hidden, except a Closed Issue with a
 // descendant that is not Closed, so no Issue appears without its ancestors.
 func Issues(snap beads.Snapshot, entry EpicEntry) []Row {
 	children := map[string][]beads.Issue{}
@@ -105,7 +108,30 @@ func Issues(snap beads.Snapshot, entry EpicEntry) []Row {
 	return rows
 }
 
-func byID(a, b beads.Issue) int { return cmp.Compare(a.ID, b.ID) }
+func byID(a, b beads.Issue) int { return compareIDs(a.ID, b.ID) }
+
+// compareIDs orders Issue ids segment by segment, splitting at each ".", so
+// Children's numbered ids sort by number: x.2 before x.10. Segments that are
+// both numbers compare as numbers, any others as text, and an id sorts before
+// the ids that extend it.
+func compareIDs(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range min(len(as), len(bs)) {
+		if c := compareSegments(as[i], bs[i]); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(as), len(bs))
+}
+
+func compareSegments(a, b string) int {
+	an, aErr := strconv.ParseUint(a, 10, 64)
+	bn, bErr := strconv.ParseUint(b, 10, 64)
+	if aErr == nil && bErr == nil {
+		return cmp.Compare(an, bn)
+	}
+	return cmp.Compare(a, b)
+}
 
 // progress counts how many of issues are Closed out of the total. Fewer Closed
 // than total means at least one of them is visible.
