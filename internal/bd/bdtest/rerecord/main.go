@@ -42,7 +42,7 @@ func run(ctx context.Context, out, noDatabaseOut string) error {
 	if err != nil {
 		return err
 	}
-	if err := record(ctx, bdtest.SeededExec(dir), bdtest.RecordedCommands, out); err != nil {
+	if err := record(ctx, bdtest.IsolatedExec(dir), bdtest.RecordedCommands, out); err != nil {
 		return err
 	}
 
@@ -50,7 +50,7 @@ func run(ctx context.Context, out, noDatabaseOut string) error {
 	if err := os.Mkdir(empty, 0o755); err != nil {
 		return fmt.Errorf("creating directory with no database: %w", err)
 	}
-	return record(ctx, bdtest.NoDatabaseExec(empty), bdtest.NoDatabaseCommands, noDatabaseOut)
+	return record(ctx, bdtest.IsolatedExec(empty), bdtest.NoDatabaseCommands, noDatabaseOut)
 }
 
 // record runs commands through runner and writes what they produced to out.

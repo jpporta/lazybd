@@ -8,8 +8,8 @@ import (
 )
 
 // The seed script isolates its own environment because it must also run on
-// its own; this pins its isolation to seededEnv.
-func TestSeededEnvMatchesTheSeedScript(t *testing.T) {
+// its own; this pins its isolation to isolatedEnv.
+func TestIsolatedEnvMatchesTheSeedScript(t *testing.T) {
 	script, err := os.ReadFile(repoFile(seedScriptPath))
 	if err != nil {
 		t.Fatal(err)
@@ -31,8 +31,8 @@ func TestSeededEnvMatchesTheSeedScript(t *testing.T) {
 	}
 
 	slices.Sort(fromScript)
-	want := slices.Sorted(slices.Values(seededEnv))
+	want := slices.Sorted(slices.Values(isolatedEnv))
 	if !slices.Equal(fromScript, want) {
-		t.Errorf("%s isolates its environment as %q, want %q (seededEnv)", seedScriptPath, fromScript, want)
+		t.Errorf("%s isolates its environment as %q, want %q (isolatedEnv)", seedScriptPath, fromScript, want)
 	}
 }

@@ -22,13 +22,13 @@ func TestEveryRecordedReadGivesTheSameOutputThroughBothRunners(t *testing.T) {
 	}{
 		{
 			name:     "seeded database",
-			runner:   func(t *testing.T) bd.Runner { return bdtest.SeededExec(bdtest.Seed(t)) },
+			runner:   func(t *testing.T) bd.Runner { return bdtest.IsolatedExec(bdtest.Seed(t)) },
 			commands: bdtest.RecordedCommands,
 			replay:   bdtest.SeededReplay,
 		},
 		{
 			name:     "no database",
-			runner:   func(t *testing.T) bd.Runner { return bdtest.NoDatabaseExec(bdtest.NoDatabase(t)) },
+			runner:   func(t *testing.T) bd.Runner { return bdtest.IsolatedExec(bdtest.NoDatabase(t)) },
 			commands: bdtest.NoDatabaseCommands,
 			replay:   bdtest.NoDatabaseReplay,
 		},
