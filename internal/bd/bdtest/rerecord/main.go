@@ -32,7 +32,7 @@ func run(ctx context.Context, out string) error {
 	if err != nil {
 		return fmt.Errorf("creating throwaway directory: %w", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }() // best-effort cleanup of a temp dir
 
 	dir, err := bdtest.SeedInto(ctx, filepath.Join(tmp, "seed"))
 	if err != nil {
