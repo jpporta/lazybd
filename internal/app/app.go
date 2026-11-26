@@ -78,22 +78,56 @@ func (m Model) View() tea.View {
 	if m.err != nil {
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}
-	var b strings.Builder
-	b.WriteString(headingStyle.Render("Epics") + "\n")
-	for i, entry := range m.epics() {
+	epics := m.epics()
+	epicLines := make([]string, 0, len(epics))
+	for i, entry := range epics {
 		marker, style := "  ", lipgloss.NewStyle()
 		if i == m.selected {
 			marker, style = "▸ ", selectedStyle
 		}
-		b.WriteString(style.Render(marker+epicLine(entry)) + "\n")
+		epicLines = append(epicLines, style.Render(marker+epicLine(entry)))
 	}
-	return tea.NewView(b.String())
+
+	var issueLines []string
+	if m.selected < len(epics) {
+		for _, row := range tree.Issues(m.snapshot, epics[m.selected]) {
+			issueLines = append(issueLines, issueLine(row, lipgloss.NewStyle()))
+		}
+	}
+
+	// Both panes are as tall as the longer one, so their borders line up: a
+	// heading line, the rows, and the top and bottom borders.
+	height := 1 + max(len(epicLines), len(issueLines)) + 2
+	return tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top,
+		pane("Epics", epicLines, height, true),
+		pane("Issues", issueLines, height, false),
+	) + "\n")
+}
+
+// pane renders a bordered pane: heading above lines, height lines tall
+// including its borders.
+// The focused pane has a heavy border.
+func pane(heading string, lines []string, height int, focused bool) string {
+	style := paneStyle
+	if focused {
+		style = focusedPaneStyle
+	}
+	content := headingStyle.Render(heading) + "\n" + strings.Join(lines, "\n")
+	return style.Height(height).Render(content)
 }
 
 var (
-	headingStyle  = lipgloss.NewStyle().Bold(true)
-	selectedStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
+	headingStyle     = lipgloss.NewStyle().Bold(true)
+	selectedStyle    = lipgloss.NewStyle().Bold(true).Reverse(true)
+	paneStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	focusedPaneStyle = lipgloss.NewStyle().Border(lipgloss.ThickBorder()).Padding(0, 1)
 )
+
+// issueLine renders one Issues pane row, indented by its depth, with every
+// part styled from base.
+func issueLine(row tree.Row, base lipgloss.Style) string {
+	return base.Render(strings.Repeat("  ", row.Depth) + row.Issue.ID + "  " + row.Issue.Title)
+}
 
 // epicLine renders one Epics pane entry: title, status and how many of its
 // descendants are Closed out of the total.

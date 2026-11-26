@@ -54,6 +54,59 @@ func Epics(snap beads.Snapshot) []EpicEntry {
 	return entries
 }
 
+// Row is one row of the Issues pane.
+type Row struct {
+	Issue beads.Issue
+	// Depth is how far beneath the pane's top level the Issue sits: 0 for a
+	// Child of the selected Epic or a No-epic Issue without a parent.
+	Depth int
+}
+
+// Issues returns the Issues pane's rows for entry: the descendants of its
+// Epic, or the No-epic Issues, as a tree in depth-first order with siblings
+// ordered by id. Closed Issues are hidden, except a Closed Issue with a
+// descendant that is not Closed, so no Issue appears without its ancestors.
+func Issues(snap beads.Snapshot, entry EpicEntry) []Row {
+	children := map[string][]beads.Issue{}
+	for _, issue := range snap.Issues {
+		if issue.Parent != "" {
+			children[issue.Parent] = append(children[issue.Parent], issue)
+		}
+	}
+	for _, siblings := range children {
+		slices.SortFunc(siblings, byID)
+	}
+
+	var roots []beads.Issue
+	if entry.NoEpic {
+		for _, issue := range noEpicIssues(snap) {
+			if issue.Parent == "" {
+				roots = append(roots, issue)
+			}
+		}
+		slices.SortFunc(roots, byID)
+	} else {
+		roots = children[entry.Epic.ID]
+	}
+
+	var rows []Row
+	var walk func(issues []beads.Issue, depth int)
+	walk = func(issues []beads.Issue, depth int) {
+		for _, issue := range issues {
+			closed, total := progress(descendants(children, issue.ID))
+			if issue.Closed && closed == total {
+				continue
+			}
+			rows = append(rows, Row{Issue: issue, Depth: depth})
+			walk(children[issue.ID], depth+1)
+		}
+	}
+	walk(roots, 0)
+	return rows
+}
+
+func byID(a, b beads.Issue) int { return cmp.Compare(a.ID, b.ID) }
+
 // progress counts how many of issues are Closed out of the total. Fewer Closed
 // than total means at least one of them is visible.
 func progress(issues []beads.Issue) (closed, total int) {

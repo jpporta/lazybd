@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -93,12 +95,123 @@ func (s *session) line(text string) string {
 	return ""
 }
 
+// pane returns the content lines of the bordered pane whose first line is
+// heading, without their borders, and whether the pane is drawn with the
+// heavy border that marks the focused pane. ok is false when no pane has
+// that heading.
+func (s *session) pane(heading string) (lines []string, focused, ok bool) {
+	var columns [][]string
+	var heavy []bool
+	for l := range strings.Lines(s.screen()) {
+		cells, thick := paneCells(strings.TrimRight(l, "\n"))
+		for len(columns) < len(cells) {
+			columns, heavy = append(columns, nil), append(heavy, false)
+		}
+		for i, cell := range cells {
+			columns[i] = append(columns[i], cell)
+			heavy[i] = heavy[i] || thick[i]
+		}
+	}
+	for i, column := range columns {
+		if len(column) > 0 && strings.TrimSpace(column[0]) == heading {
+			return column[1:], heavy[i], true
+		}
+	}
+	return nil, false, false
+}
+
+// paneCells splits one screen line into the text between each pair of pane
+// borders, reporting for each whether its left border is heavy. Lines with no
+// vertical border, such as the top and bottom of a box, have no cells.
+func paneCells(line string) (cells []string, heavy []bool) {
+	var cell strings.Builder
+	inside, thick := false, false
+	for _, r := range line {
+		if r != lightBorder && r != heavyBorder {
+			cell.WriteRune(r)
+			continue
+		}
+		if inside {
+			cells, heavy = append(cells, strings.TrimRight(cell.String(), " ")), append(heavy, thick)
+		}
+		cell.Reset()
+		inside, thick = !inside, r == heavyBorder
+	}
+	return cells, heavy
+}
+
+// The vertical borders of an unfocused and of the focused pane.
+const lightBorder, heavyBorder = '│', '┃'
+
+// paneLine returns the line of the pane under heading that contains text, or
+// "" when there is none.
+func (s *session) paneLine(heading, text string) string {
+	lines, _, _ := s.pane(heading)
+	for _, l := range lines {
+		if strings.Contains(l, text) {
+			return l
+		}
+	}
+	return ""
+}
+
+// issueID matches the ids of the seeded Issues.
+var issueID = regexp.MustCompile(`seed-[a-z0-9.]+`)
+
+// outline returns the Issues pane as an outline: one id per row, indented two
+// spaces per level of nesting on screen, whatever the pane's own indentation
+// width.
+func (s *session) outline() string {
+	lines, _, _ := s.pane("Issues")
+	type row struct {
+		id     string
+		column int
+	}
+	var rows []row
+	var columns []int
+	for _, l := range lines {
+		loc := issueID.FindStringIndex(l)
+		if loc == nil {
+			continue
+		}
+		column := utf8.RuneCountInString(l[:loc[0]])
+		rows = append(rows, row{id: l[loc[0]:loc[1]], column: column})
+		if !slices.Contains(columns, column) {
+			columns = append(columns, column)
+		}
+	}
+	slices.Sort(columns)
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(strings.Repeat("  ", slices.Index(columns, r.column)) + r.id + "\n")
+	}
+	return b.String()
+}
+
+func TestTheIssuesPaneShowsTheSelectedEpicsDescendantsAsAnIndentedTree(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	// seed-a.2 is an Epic nested in seed-a, with two Children of its own.
+	// seed-a.3 is Closed and hidden; seed-a.4 is Closed but stays, above its
+	// Child seed-a.4.1, which is not Closed.
+	want := `seed-a.1
+seed-a.2
+  seed-a.2.1
+  seed-a.2.2
+seed-a.4
+  seed-a.4.1
+`
+	if got := s.outline(); got != want {
+		t.Errorf("Issues pane outline:\n%s\nwant:\n%s\nscreen:\n%s", got, want, s.screen())
+	}
+}
+
 func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
 	// seed-a has seven descendants at every depth, of which seed-a.3 and
 	// seed-a.4 are Closed; seed-a.2.1 and seed-a.2.2 sit under the nested Epic.
-	line := s.line("Checkout redesign")
+	line := s.paneLine("Epics", "Checkout redesign")
 	for _, want := range []string{"Checkout redesign", "open", "2/7"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("Epic line %q does not contain %q\nscreen:\n%s", line, want, s.screen())
@@ -135,7 +248,7 @@ func TestJAndKMoveTheSelectionThroughTheEpicsPane(t *testing.T) {
 
 			s.press(tt.keys)
 
-			if line := s.line(selectionMarker); !strings.Contains(line, tt.selected) {
+			if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, tt.selected) {
 				t.Errorf("after %q the selected line is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selected, s.screen())
 			}
 		})
@@ -148,7 +261,7 @@ func TestJBeforeTheSnapshotLoadsLeavesTheFirstEntrySelected(t *testing.T) {
 	s.press("j")
 	s.run(startup)
 
-	if line := s.line(selectionMarker); !strings.Contains(line, "Checkout redesign") {
+	if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, "Checkout redesign") {
 		t.Errorf("after j before loading the selected line is %q, want the one with %q\nscreen:\n%s", line, "Checkout redesign", s.screen())
 	}
 }
@@ -157,7 +270,7 @@ func TestANestedEpicIsNotListedAsItsOwnEntry(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
 	// seed-a.2 is an Epic, but a Child of seed-a, so it is not Top-level.
-	if line := s.line("Payment providers"); line != "" {
+	if line := s.paneLine("Epics", "Payment providers"); line != "" {
 		t.Errorf("nested Epic is listed: %q\nscreen:\n%s", line, s.screen())
 	}
 }
@@ -224,7 +337,7 @@ func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
 	// seed-b and both its Children are Closed.
-	if line := s.line("Onboarding tour"); line != "" {
+	if line := s.paneLine("Epics", "Onboarding tour"); line != "" {
 		t.Errorf("all-Closed Epic is listed: %q\nscreen:\n%s", line, s.screen())
 	}
 }
