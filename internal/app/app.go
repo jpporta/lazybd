@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
@@ -22,6 +23,8 @@ type Model struct {
 	snapshot beads.Snapshot
 	err      error
 	filters  tree.Filters
+	// selected is the index of the selected Epics pane entry.
+	selected int
 }
 
 // New returns the application reading beads through runner. ctx bounds every
@@ -51,8 +54,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m.snapshot, m.err = msg.snapshot, msg.err
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "j", "down":
+			m.selected = min(m.selected+1, len(m.epics())-1)
+		case "k", "up":
+			m.selected = max(m.selected-1, 0)
+		}
 	}
 	return m, nil
+}
+
+// epics returns the Epics pane's entries under the active filters.
+func (m Model) epics() []tree.EpicEntry {
+	return tree.Epics(m.snapshot, m.filters)
 }
 
 // View renders the screen.
@@ -61,12 +78,27 @@ func (m Model) View() tea.View {
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}
 	var b strings.Builder
-	for _, entry := range tree.Epics(m.snapshot, m.filters) {
-		if entry.NoEpic {
-			fmt.Fprintf(&b, "(no epic)  %d/%d\n", entry.Closed, entry.Total)
-			continue
+	b.WriteString(headingStyle.Render("Epics") + "\n")
+	for i, entry := range m.epics() {
+		marker, style := "  ", lipgloss.NewStyle()
+		if i == m.selected {
+			marker, style = "▸ ", selectedStyle
 		}
-		fmt.Fprintf(&b, "%s  %s  %d/%d\n", entry.Epic.Title, entry.Epic.Status, entry.Closed, entry.Total)
+		b.WriteString(style.Render(marker+epicLine(entry)) + "\n")
 	}
 	return tea.NewView(b.String())
+}
+
+var (
+	headingStyle  = lipgloss.NewStyle().Bold(true)
+	selectedStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
+)
+
+// epicLine renders one Epics pane entry: title, status and how many of its
+// descendants are Closed out of the total.
+func epicLine(entry tree.EpicEntry) string {
+	if entry.NoEpic {
+		return fmt.Sprintf("(no epic)  %d/%d", entry.Closed, entry.Total)
+	}
+	return fmt.Sprintf("%s  %s  %d/%d", entry.Epic.Title, entry.Epic.Status, entry.Closed, entry.Total)
 }

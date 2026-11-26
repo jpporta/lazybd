@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,6 +95,60 @@ func TestANoEpicEntryIsListedAfterTheEpicsWhenNoEpicIssuesExist(t *testing.T) {
 	epic, noEpic := strings.Index(screen, "Checkout redesign"), strings.Index(screen, "(no epic)")
 	if noEpic < 0 || noEpic < epic {
 		t.Errorf("screen does not list \"(no epic)\" after the Epics:\n%s", screen)
+	}
+}
+
+func TestJAndKMoveTheSelectionThroughTheEpicsPane(t *testing.T) {
+	tests := []struct {
+		name     string
+		keys     string
+		selected string
+	}{
+		{name: "the first entry is selected at launch", keys: "", selected: "Checkout redesign"},
+		{name: "j selects the next entry", keys: "j", selected: "(no epic)"},
+		{name: "j stops at the last entry", keys: "jj", selected: "(no epic)"},
+		{name: "k selects the previous entry", keys: "jk", selected: "Checkout redesign"},
+		{name: "k stops at the first entry", keys: "k", selected: "Checkout redesign"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			s.press(tt.keys)
+
+			if line := s.line(selectionMarker); !strings.Contains(line, tt.selected) {
+				t.Errorf("after %q the selected line is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selected, s.screen())
+			}
+		})
+	}
+}
+
+// selectionMarker is how the screen marks the selected entry.
+const selectionMarker = "▸"
+
+func TestQQuits(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	s.press("q")
+
+	if !s.quit {
+		t.Error("lazybd did not quit on q")
+	}
+}
+
+func TestTheSnapshotIsLoadedWithOneUnlimitedListCallIncludingClosedIssues(t *testing.T) {
+	replay := bdtest.SeededReplay(t)
+	launch(t, replay)
+
+	var lists []string
+	for _, call := range replay.Calls() {
+		if call[0] == "list" {
+			lists = append(lists, strings.Join(call, " "))
+		}
+	}
+	// --all includes Closed Issues; -n 0 lifts bd's default limit of 50.
+	if want := []string{"list --all --json -n 0"}; !slices.Equal(lists, want) {
+		t.Errorf("list calls = %q, want %q", lists, want)
 	}
 }
 
