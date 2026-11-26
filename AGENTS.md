@@ -47,6 +47,25 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Build & Test
+
+Go module `github.com/jpporta/lazybd`, built against bd 1.3.4 on macOS. Run from the repository root:
+
+```bash
+go build ./...                          # build
+go vet ./...                            # vet
+go test ./...                           # all tests; seeds real bd databases, about a minute
+go test -short ./...                    # skip tests that run the real bd
+scripts/seed-db.sh [DIR]                # create the seeded beads database in DIR (default: a new temp dir)
+go run ./internal/bd/bdtest/rerecord    # regenerate internal/bd/bdtest/recordings/seeded.json
+```
+
+- Every bd access goes through the `bd.Runner` seam in `internal/bd` (docs/adr/0001). Tests substitute `bdtest.SeededReplay(t)`, which serves output recorded from the seeded database and fails the test on any bd command it has no recording for.
+- A test needing a new bd command adds it to `bdtest.RecordedCommands` and reruns `rerecord`. Never edit `recordings/seeded.json` by hand.
+- Changing the shapes in `scripts/seed-db.sh` also means rerunning `rerecord`. Me in the seeded database is `bdtest.MeName`, which must match `ME_NAME` in the script.
+- The seeded database always lives in a throwaway directory with its own git repository and `.beads`; never point the seed script or a test at this repository's `.beads`.
+- Tests that write through bd use `bdtest.Seed(t)` for a fresh database and `bdtest.SeededExec(dir)` to run the real bd there.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
 
