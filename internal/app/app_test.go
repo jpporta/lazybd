@@ -145,6 +145,15 @@ func TestJBeforeTheSnapshotLoadsLeavesTheFirstEntrySelected(t *testing.T) {
 	}
 }
 
+func TestANestedEpicIsNotListedAsItsOwnEntry(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	// seed-a.2 is an Epic, but a Child of seed-a, so it is not Top-level.
+	if line := s.line("Payment providers"); line != "" {
+		t.Errorf("nested Epic is listed: %q\nscreen:\n%s", line, s.screen())
+	}
+}
+
 // selectionMarker is how the screen marks the selected entry.
 const selectionMarker = "▸"
 
