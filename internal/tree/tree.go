@@ -10,14 +10,15 @@ import (
 )
 
 // EpicEntry is one entry of the Epics pane: a Top-level Epic, or the
-// "(no epic)" bucket of No-epic Issues.
+// No-epic Issues entry, listed as "(no epic)".
 type EpicEntry struct {
-	// Epic is the Top-level Epic; zero for the "(no epic)" bucket.
+	// Epic is the Top-level Epic; zero for the No-epic Issues entry.
 	Epic beads.Issue
-	// NoEpic marks the "(no epic)" bucket.
+	// NoEpic marks the No-epic Issues entry.
 	NoEpic bool
-	// Closed and Total count the entry's descendants (for the bucket, its
-	// No-epic Issues) at every depth, Closed ones included.
+	// Closed and Total count the entry's descendants (for the No-epic Issues
+	// entry, the No-epic Issues themselves) at every depth, Closed ones
+	// included.
 	Closed, Total int
 }
 
