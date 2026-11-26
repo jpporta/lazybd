@@ -1,0 +1,188 @@
+[
+  {
+    "args": [
+      "list",
+      "--all",
+      "--json",
+      "-n",
+      "0"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-c\",\n    \"title\": \"Totals overflow on narrow screens\",\n    \"description\": \"The order total wraps under the button below 360px.\",\n    \"status\": \"open\",\n    \"priority\": 0,\n    \"issue_type\": \"bug\",\n    \"assignee\": \"Riley Reviewer\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:33Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:33Z\",\n    \"external_ref\": \"gh-42\",\n    \"labels\": [\n      \"regression\",\n      \"ui\"\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 1,\n    \"comment_count\": 1\n  },\n  {\n    \"id\": \"seed-a\",\n    \"title\": \"Checkout redesign\",\n    \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n    \"status\": \"open\",\n    \"priority\": 1,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:26Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:26Z\",\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0\n  },\n  {\n    \"id\": \"seed-b.1\",\n    \"title\": \"Write tour steps\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:32Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:38Z\",\n    \"closed_at\": \"2026-11-26T15:11:38Z\",\n    \"close_reason\": \"Closed\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-b.1\",\n        \"depends_on_id\": \"seed-b\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:32Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-b\"\n  },\n  {\n    \"id\": \"seed-b.2\",\n    \"title\": \"Ship tour\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:32Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:38Z\",\n    \"closed_at\": \"2026-11-26T15:11:38Z\",\n    \"close_reason\": \"Closed\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-b.2\",\n        \"depends_on_id\": \"seed-b\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:32Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-b\"\n  },\n  {\n    \"id\": \"seed-a.4\",\n    \"title\": \"Audit checkout copy\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:30Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:37Z\",\n    \"closed_at\": \"2026-11-26T15:11:37Z\",\n    \"close_reason\": \"Copy audited; translation tracked below.\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.4\",\n        \"depends_on_id\": \"seed-a\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:30Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a\"\n  },\n  {\n    \"id\": \"seed-a.4.1\",\n    \"title\": \"Translate checkout copy\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:30Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:30Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.4.1\",\n        \"depends_on_id\": \"seed-a.4\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:30Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a.4\"\n  },\n  {\n    \"id\": \"seed-a.3\",\n    \"title\": \"Remove legacy coupon field\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:29Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:37Z\",\n    \"closed_at\": \"2026-11-26T15:11:37Z\",\n    \"close_reason\": \"Coupons moved to the cart.\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.3\",\n        \"depends_on_id\": \"seed-a\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:29Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a\"\n  },\n  {\n    \"id\": \"seed-a.2.1\",\n    \"title\": \"Add card provider\",\n    \"status\": \"in_progress\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"assignee\": \"go-backend-engineer\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:28Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"started_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.2.1\",\n        \"depends_on_id\": \"seed-a.2\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:28Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 1,\n    \"comment_count\": 2,\n    \"parent\": \"seed-a.2\"\n  },\n  {\n    \"id\": \"seed-a.2.2\",\n    \"title\": \"Add wallet provider\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:28Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:28Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.2.2\",\n        \"depends_on_id\": \"seed-a.2\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:28Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      },\n      {\n        \"issue_id\": \"seed-a.2.2\",\n        \"depends_on_id\": \"seed-a.2.1\",\n        \"type\": \"blocks\",\n        \"created_at\": \"2026-11-26T15:11:35Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 1,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a.2\"\n  },\n  {\n    \"id\": \"seed-a.2\",\n    \"title\": \"Payment providers\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:27Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:27Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.2\",\n        \"depends_on_id\": \"seed-a\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:27Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a\"\n  },\n  {\n    \"id\": \"seed-a.1\",\n    \"title\": \"Collapse address and payment steps\",\n    \"status\": \"in_progress\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"assignee\": \"Dana Seed\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:26Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"started_at\": \"2026-11-26T15:11:34Z\",\n    \"lease_expires_at\": \"2026-11-26T15:16:34Z\",\n    \"heartbeat_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.1\",\n        \"depends_on_id\": \"seed-a\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:26Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a\"\n  },\n  {\n    \"id\": \"seed-b\",\n    \"title\": \"Onboarding tour\",\n    \"status\": \"closed\",\n    \"priority\": 3,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:31Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:39Z\",\n    \"closed_at\": \"2026-11-26T15:11:39Z\",\n    \"close_reason\": \"Tour shipped.\",\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0\n  },\n  {\n    \"id\": \"seed-d\",\n    \"title\": \"Update screenshots in the README\",\n    \"status\": \"open\",\n    \"priority\": 4,\n    \"issue_type\": \"chore\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:34Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-d\",\n        \"depends_on_id\": \"seed-c\",\n        \"type\": \"blocks\",\n        \"created_at\": \"2026-11-26T15:11:35Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 1,\n    \"dependent_count\": 0,\n    \"comment_count\": 0\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "ready",
+      "--json",
+      "-n",
+      "0"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-c\",\n    \"title\": \"Totals overflow on narrow screens\",\n    \"description\": \"The order total wraps under the button below 360px.\",\n    \"status\": \"open\",\n    \"priority\": 0,\n    \"issue_type\": \"bug\",\n    \"assignee\": \"Riley Reviewer\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:33Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:33Z\",\n    \"external_ref\": \"gh-42\",\n    \"labels\": [\n      \"regression\",\n      \"ui\"\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 1,\n    \"comment_count\": 1\n  },\n  {\n    \"id\": \"seed-a\",\n    \"title\": \"Checkout redesign\",\n    \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n    \"status\": \"open\",\n    \"priority\": 1,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:26Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:26Z\",\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0\n  },\n  {\n    \"id\": \"seed-a.2\",\n    \"title\": \"Payment providers\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:27Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:27Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.2\",\n        \"depends_on_id\": \"seed-a\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:27Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a\"\n  },\n  {\n    \"id\": \"seed-a.4.1\",\n    \"title\": \"Translate checkout copy\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:30Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:30Z\",\n    \"dependencies\": [\n      {\n        \"issue_id\": \"seed-a.4.1\",\n        \"depends_on_id\": \"seed-a.4\",\n        \"type\": \"parent-child\",\n        \"created_at\": \"2026-11-26T15:11:30Z\",\n        \"created_by\": \"Dana Seed\",\n        \"metadata\": \"{}\"\n      }\n    ],\n    \"dependency_count\": 0,\n    \"dependent_count\": 0,\n    \"comment_count\": 0,\n    \"parent\": \"seed-a.4\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "statuses",
+      "--json"
+    ],
+    "stdout": "{\n  \"built_in_statuses\": [\n    {\n      \"category\": \"active\",\n      \"description\": \"Available to work (default)\",\n      \"icon\": \"○\",\n      \"name\": \"open\"\n    },\n    {\n      \"category\": \"wip\",\n      \"description\": \"Actively being worked on\",\n      \"icon\": \"◐\",\n      \"name\": \"in_progress\"\n    },\n    {\n      \"category\": \"wip\",\n      \"description\": \"Blocked by a dependency\",\n      \"icon\": \"●\",\n      \"name\": \"blocked\"\n    },\n    {\n      \"category\": \"frozen\",\n      \"description\": \"Deliberately put on ice for later\",\n      \"icon\": \"❄\",\n      \"name\": \"deferred\"\n    },\n    {\n      \"category\": \"done\",\n      \"description\": \"Completed\",\n      \"icon\": \"✓\",\n      \"name\": \"closed\"\n    },\n    {\n      \"category\": \"frozen\",\n      \"description\": \"Persistent, stays open indefinitely\",\n      \"icon\": \"📌\",\n      \"name\": \"pinned\"\n    },\n    {\n      \"category\": \"wip\",\n      \"description\": \"Attached to an agent's hook\",\n      \"icon\": \"◇\",\n      \"name\": \"hooked\"\n    }\n  ],\n  \"schema_version\": 1\n}\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a\",\n    \"title\": \"Checkout redesign\",\n    \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n    \"status\": \"open\",\n    \"priority\": 1,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:26Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:26Z\",\n    \"dependent_count\": 4,\n    \"dependency_count\": 0,\n    \"comment_count\": 0,\n    \"revision\": \"2522934190489904753\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.1",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.1\",\n    \"title\": \"Collapse address and payment steps\",\n    \"status\": \"in_progress\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"assignee\": \"Dana Seed\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:26Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"started_at\": \"2026-11-26T15:11:34Z\",\n    \"lease_expires_at\": \"2026-11-26T15:16:34Z\",\n    \"heartbeat_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a\",\n        \"title\": \"Checkout redesign\",\n        \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n        \"status\": \"open\",\n        \"priority\": 1,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:26Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:26Z\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-a\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"-7385047775475868027\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.2",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.2\",\n    \"title\": \"Payment providers\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:27Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:27Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a\",\n        \"title\": \"Checkout redesign\",\n        \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n        \"status\": \"open\",\n        \"priority\": 1,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:26Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:26Z\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-a\",\n    \"dependent_count\": 2,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"5463984434791609992\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.2.1",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.2.1\",\n    \"title\": \"Add card provider\",\n    \"status\": \"in_progress\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"assignee\": \"go-backend-engineer\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:28Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"started_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a.2\",\n        \"title\": \"Payment providers\",\n        \"status\": \"open\",\n        \"priority\": 2,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:27Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:27Z\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"comments\": [\n      {\n        \"id\": \"b9801f6e-08b0-51d2-ae8a-6616cf0dece3\",\n        \"issue_id\": \"seed-a.2.1\",\n        \"author\": \"Dana Seed\",\n        \"text\": \"Started on the card provider adapter.\",\n        \"created_at\": \"2026-11-26T15:11:35Z\"\n      },\n      {\n        \"id\": \"07f3db20-0f95-5883-bca8-98fd47ea1a56\",\n        \"issue_id\": \"seed-a.2.1\",\n        \"author\": \"Dana Seed\",\n        \"text\": \"Adapter done; tests next.\",\n        \"created_at\": \"2026-11-26T15:11:36Z\"\n      }\n    ],\n    \"parent\": \"seed-a.2\",\n    \"dependent_count\": 1,\n    \"dependency_count\": 1,\n    \"comment_count\": 2,\n    \"revision\": \"4099591177010502176\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.2.2",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.2.2\",\n    \"title\": \"Add wallet provider\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:28Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:28Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a.2\",\n        \"title\": \"Payment providers\",\n        \"status\": \"open\",\n        \"priority\": 2,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:27Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:27Z\",\n        \"dependency_type\": \"parent-child\"\n      },\n      {\n        \"id\": \"seed-a.2.1\",\n        \"title\": \"Add card provider\",\n        \"status\": \"in_progress\",\n        \"priority\": 2,\n        \"issue_type\": \"task\",\n        \"assignee\": \"go-backend-engineer\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:28Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:34Z\",\n        \"started_at\": \"2026-11-26T15:11:34Z\",\n        \"dependency_type\": \"blocks\"\n      }\n    ],\n    \"parent\": \"seed-a.2\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 2,\n    \"comment_count\": 0,\n    \"revision\": \"-448865427880449230\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.3",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.3\",\n    \"title\": \"Remove legacy coupon field\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:29Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:37Z\",\n    \"closed_at\": \"2026-11-26T15:11:37Z\",\n    \"close_reason\": \"Coupons moved to the cart.\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a\",\n        \"title\": \"Checkout redesign\",\n        \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n        \"status\": \"open\",\n        \"priority\": 1,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:26Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:26Z\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-a\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"-4101990192633839610\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.4",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.4\",\n    \"title\": \"Audit checkout copy\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:30Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:37Z\",\n    \"closed_at\": \"2026-11-26T15:11:37Z\",\n    \"close_reason\": \"Copy audited; translation tracked below.\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a\",\n        \"title\": \"Checkout redesign\",\n        \"description\": \"Rebuild the checkout flow.\\n\\n## Goals\\n\\n- Fewer steps\\n- Clearer errors\",\n        \"status\": \"open\",\n        \"priority\": 1,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:26Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:26Z\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-a\",\n    \"dependent_count\": 1,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"3433780997782977988\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-a.4.1",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-a.4.1\",\n    \"title\": \"Translate checkout copy\",\n    \"status\": \"open\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:30Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:30Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-a.4\",\n        \"title\": \"Audit checkout copy\",\n        \"status\": \"closed\",\n        \"priority\": 2,\n        \"issue_type\": \"task\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:30Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:37Z\",\n        \"closed_at\": \"2026-11-26T15:11:37Z\",\n        \"close_reason\": \"Copy audited; translation tracked below.\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-a.4\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"-3989249899090066830\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-b",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-b\",\n    \"title\": \"Onboarding tour\",\n    \"status\": \"closed\",\n    \"priority\": 3,\n    \"issue_type\": \"epic\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:31Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:39Z\",\n    \"closed_at\": \"2026-11-26T15:11:39Z\",\n    \"close_reason\": \"Tour shipped.\",\n    \"dependent_count\": 2,\n    \"dependency_count\": 0,\n    \"comment_count\": 0,\n    \"revision\": \"-8947562382594375781\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-b.1",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-b.1\",\n    \"title\": \"Write tour steps\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:32Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:38Z\",\n    \"closed_at\": \"2026-11-26T15:11:38Z\",\n    \"close_reason\": \"Closed\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-b\",\n        \"title\": \"Onboarding tour\",\n        \"status\": \"closed\",\n        \"priority\": 3,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:31Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:39Z\",\n        \"closed_at\": \"2026-11-26T15:11:39Z\",\n        \"close_reason\": \"Tour shipped.\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-b\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"-5099211957909930981\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-b.2",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-b.2\",\n    \"title\": \"Ship tour\",\n    \"status\": \"closed\",\n    \"priority\": 2,\n    \"issue_type\": \"task\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:32Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:38Z\",\n    \"closed_at\": \"2026-11-26T15:11:38Z\",\n    \"close_reason\": \"Closed\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-b\",\n        \"title\": \"Onboarding tour\",\n        \"status\": \"closed\",\n        \"priority\": 3,\n        \"issue_type\": \"epic\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:31Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:39Z\",\n        \"closed_at\": \"2026-11-26T15:11:39Z\",\n        \"close_reason\": \"Tour shipped.\",\n        \"dependency_type\": \"parent-child\"\n      }\n    ],\n    \"parent\": \"seed-b\",\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"-7369783077562017246\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-c",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-c\",\n    \"title\": \"Totals overflow on narrow screens\",\n    \"description\": \"The order total wraps under the button below 360px.\",\n    \"status\": \"open\",\n    \"priority\": 0,\n    \"issue_type\": \"bug\",\n    \"assignee\": \"Riley Reviewer\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:33Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:33Z\",\n    \"external_ref\": \"gh-42\",\n    \"labels\": [\n      \"regression\",\n      \"ui\"\n    ],\n    \"comments\": [\n      {\n        \"id\": \"6b7a635d-f5d3-52d8-8d40-8cbd8e56f16d\",\n        \"issue_id\": \"seed-c\",\n        \"author\": \"Dana Seed\",\n        \"text\": \"Reproduced on an iPhone SE.\",\n        \"created_at\": \"2026-11-26T15:11:36Z\"\n      }\n    ],\n    \"dependent_count\": 1,\n    \"dependency_count\": 0,\n    \"comment_count\": 1,\n    \"revision\": \"8799360760822767885\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-d",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "[\n  {\n    \"id\": \"seed-d\",\n    \"title\": \"Update screenshots in the README\",\n    \"status\": \"open\",\n    \"priority\": 4,\n    \"issue_type\": \"chore\",\n    \"owner\": \"dana.seed@example.invalid\",\n    \"created_at\": \"2026-11-26T15:11:34Z\",\n    \"created_by\": \"Dana Seed\",\n    \"updated_at\": \"2026-11-26T15:11:34Z\",\n    \"dependencies\": [\n      {\n        \"id\": \"seed-c\",\n        \"title\": \"Totals overflow on narrow screens\",\n        \"description\": \"The order total wraps under the button below 360px.\",\n        \"status\": \"open\",\n        \"priority\": 0,\n        \"issue_type\": \"bug\",\n        \"assignee\": \"Riley Reviewer\",\n        \"owner\": \"dana.seed@example.invalid\",\n        \"created_at\": \"2026-11-26T15:11:33Z\",\n        \"created_by\": \"Dana Seed\",\n        \"updated_at\": \"2026-11-26T15:11:33Z\",\n        \"external_ref\": \"gh-42\",\n        \"labels\": [\n          \"regression\",\n          \"ui\"\n        ],\n        \"dependency_type\": \"blocks\"\n      }\n    ],\n    \"dependent_count\": 0,\n    \"dependency_count\": 1,\n    \"comment_count\": 0,\n    \"revision\": \"6603108468223206502\"\n  }\n]\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
+      "show",
+      "seed-nope",
+      "--json",
+      "--include-comments"
+    ],
+    "stdout": "{\n  \"error\": \"no issues found matching the provided IDs\",\n  \"hint\": \"some IDs may reference deleted/purged records with no trace left in the live database — try 'bd history \\u003cid\\u003e' to check\",\n  \"schema_version\": 1\n}\n",
+    "stderr": "Issue seed-nope not found\nHint: this ID may have never existed, or may reference a deleted/purged record with no trace left in the live database — try 'bd history seed-nope'\n",
+    "exit_code": 1
+  }
+]
