@@ -58,11 +58,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
-		case "j", "down":
+		case "j":
 			// The outer max keeps the selection on the first entry while
 			// the Epics pane is empty, as it is before the snapshot loads.
 			m.selected = max(min(m.selected+1, len(m.epics())-1), 0)
-		case "k", "up":
+		case "k":
 			m.selected = max(m.selected-1, 0)
 		}
 	}

@@ -18,7 +18,10 @@ import (
 
 // session drives lazybd the way a user does: it runs the application's
 // commands synchronously, feeds their messages back, and sends key presses.
-// Tests observe only the rendered screen and the bd commands issued.
+// Tests observe only the rendered screen and the bd commands issued, with one
+// exception: quitting. Bubble Tea ends the program when the model returns
+// tea.Quit, which leaves the screen unchanged and issues no bd command, so
+// quit records that the application asked to stop.
 type session struct {
 	t     *testing.T
 	model tea.Model
@@ -66,8 +69,13 @@ func (s *session) run(cmd tea.Cmd) {
 // press sends each key in keys, one key per rune.
 func (s *session) press(keys string) {
 	for _, r := range keys {
-		s.run(func() tea.Msg { return tea.KeyPressMsg{Code: r, Text: string(r)} })
+		s.pressKey(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
+}
+
+// pressKey sends one key press, for keys press cannot spell such as ctrl+c.
+func (s *session) pressKey(key tea.KeyPressMsg) {
+	s.run(func() tea.Msg { return key })
 }
 
 // screen returns the rendered screen as plain text.
@@ -157,13 +165,24 @@ func TestANestedEpicIsNotListedAsItsOwnEntry(t *testing.T) {
 // selectionMarker is how the screen marks the selected entry.
 const selectionMarker = "▸"
 
-func TestQQuits(t *testing.T) {
-	s := launch(t, bdtest.SeededReplay(t))
+func TestQAndCtrlCQuit(t *testing.T) {
+	tests := []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{name: "q", key: tea.KeyPressMsg{Code: 'q', Text: "q"}},
+		{name: "ctrl+c", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
 
-	s.press("q")
+			s.pressKey(tt.key)
 
-	if !s.quit {
-		t.Error("lazybd did not quit on q")
+			if !s.quit {
+				t.Errorf("lazybd did not quit on %s", tt.name)
+			}
+		})
 	}
 }
 
