@@ -228,3 +228,34 @@ func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
 		t.Errorf("all-Closed Epic is listed: %q\nscreen:\n%s", line, s.screen())
 	}
 }
+
+// missingBd returns a runner whose bd binary does not exist, so bd cannot be
+// started, as when it is not installed.
+func missingBd(t *testing.T) bd.Runner {
+	return bd.Exec{Path: filepath.Join(t.TempDir(), "bd")}
+}
+
+func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
+	tests := []struct {
+		name   string
+		runner func(t *testing.T) bd.Runner
+		want   []string
+	}{
+		{
+			name:   "bd cannot be run",
+			runner: missingBd,
+			want:   []string{"lazybd could not run bd", "Install beads", "bd is on your PATH"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, tt.runner(t))
+
+			for _, want := range tt.want {
+				if s.line(want) == "" {
+					t.Errorf("screen does not say %q:\n%s", want, s.screen())
+				}
+			}
+		})
+	}
+}
