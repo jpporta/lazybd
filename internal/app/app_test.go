@@ -206,6 +206,53 @@ seed-a.4
 	}
 }
 
+func TestMovingTheEpicsSelectionUpdatesTheIssuesPane(t *testing.T) {
+	tests := []struct {
+		name string
+		keys string
+		want string
+	}{
+		// seed-c and seed-d are the No-epic Issues.
+		{name: "j onto (no epic) lists the No-epic Issues", keys: "j", want: "seed-c\nseed-d\n"},
+		{name: "k back onto the Epic lists its descendants", keys: "jk", want: "seed-a.1\nseed-a.2\n  seed-a.2.1\n  seed-a.2.2\nseed-a.4\n  seed-a.4.1\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			s.press(tt.keys)
+
+			if got := s.outline(); got != tt.want {
+				t.Errorf("after %q the Issues pane outline is:\n%s\nwant:\n%s\nscreen:\n%s", tt.keys, got, tt.want, s.screen())
+			}
+		})
+	}
+}
+
+func TestEachIssueRowShowsItsPriorityAndAssignee(t *testing.T) {
+	tests := []struct {
+		id   string
+		want []string
+	}{
+		{id: "seed-a.1", want: []string{"Collapse address and payment steps", "P2", bdtest.MeName}},
+		{id: "seed-a.2.1", want: []string{"Add card provider", "P2", "go-backend-engineer"}},
+		// seed-a.2.2 has no Assignee.
+		{id: "seed-a.2.2", want: []string{"Add wallet provider", "P2", "unassigned"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			line := s.paneLine("Issues", tt.id+" ")
+			for _, want := range tt.want {
+				if !strings.Contains(line, want) {
+					t.Errorf("row %q does not contain %q\nscreen:\n%s", line, want, s.screen())
+				}
+			}
+		})
+	}
+}
+
 func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 

@@ -119,14 +119,20 @@ func pane(heading string, lines []string, height int, focused bool) string {
 var (
 	headingStyle     = lipgloss.NewStyle().Bold(true)
 	selectedStyle    = lipgloss.NewStyle().Bold(true).Reverse(true)
+	unassignedStyle  = lipgloss.NewStyle().Faint(true).Italic(true)
 	paneStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 	focusedPaneStyle = lipgloss.NewStyle().Border(lipgloss.ThickBorder()).Padding(0, 1)
 )
 
-// issueLine renders one Issues pane row, indented by its depth, with every
-// part styled from base.
+// issueLine renders one Issues pane row, indented by its depth: id, title,
+// priority and Assignee, with every part styled from base.
 func issueLine(row tree.Row, base lipgloss.Style) string {
-	return base.Render(strings.Repeat("  ", row.Depth) + row.Issue.ID + "  " + row.Issue.Title)
+	issue := row.Issue
+	assignee := base.Render(issue.Assignee)
+	if issue.Assignee == "" {
+		assignee = base.Inherit(unassignedStyle).Render("unassigned")
+	}
+	return base.Render(fmt.Sprintf("%s%s  %s  P%d  ", strings.Repeat("  ", row.Depth), issue.ID, issue.Title, issue.Priority)) + assignee
 }
 
 // epicLine renders one Epics pane entry: title, status and how many of its
