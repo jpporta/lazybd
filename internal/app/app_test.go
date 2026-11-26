@@ -20,18 +20,27 @@ import (
 // commands synchronously, feeds their messages back, and sends key presses.
 // Tests observe only the rendered screen and the bd commands issued.
 type session struct {
-	t      *testing.T
-	model  tea.Model
-	quit   bool
+	t     *testing.T
+	model tea.Model
+	quit  bool
 }
 
 // launch constructs the whole application around runner and runs its start-up
 // commands to completion.
 func launch(t *testing.T, runner bd.Runner) *session {
 	t.Helper()
-	s := &session{t: t, model: app.New(context.Background(), runner)}
-	s.run(s.model.Init())
+	s, startup := start(t, runner)
+	s.run(startup)
 	return s
+}
+
+// start constructs the whole application around runner and returns its
+// start-up commands without running them, so a test can press keys before
+// the snapshot has loaded.
+func start(t *testing.T, runner bd.Runner) (*session, tea.Cmd) {
+	t.Helper()
+	s := &session{t: t, model: app.New(context.Background(), runner)}
+	return s, s.model.Init()
 }
 
 // run executes cmd and every command that follows from it.
@@ -122,6 +131,17 @@ func TestJAndKMoveTheSelectionThroughTheEpicsPane(t *testing.T) {
 				t.Errorf("after %q the selected line is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selected, s.screen())
 			}
 		})
+	}
+}
+
+func TestJBeforeTheSnapshotLoadsLeavesTheFirstEntrySelected(t *testing.T) {
+	s, startup := start(t, bdtest.SeededReplay(t))
+
+	s.press("j")
+	s.run(startup)
+
+	if line := s.line(selectionMarker); !strings.Contains(line, "Checkout redesign") {
+		t.Errorf("after j before loading the selected line is %q, want the one with %q\nscreen:\n%s", line, "Checkout redesign", s.screen())
 	}
 }
 
