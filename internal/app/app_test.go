@@ -484,7 +484,7 @@ func TestLaunchingFromASubdirectoryShowsTheSameRepository(t *testing.T) {
 	// binary; t.Chdir keeps this test from running in parallel.
 	t.Chdir(sub)
 
-	s := launch(t, bdtest.SeededExec(""))
+	s := launch(t, bdtest.IsolatedExec(""))
 
 	for _, want := range []string{"Checkout redesign", "(no epic)"} {
 		if s.line(want) == "" {

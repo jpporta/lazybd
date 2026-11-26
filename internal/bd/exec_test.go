@@ -13,7 +13,7 @@ import (
 
 func TestExecRunsBdInTheGivenDirectory(t *testing.T) {
 	dir := bdtest.Seed(t)
-	runner := bdtest.SeededExec(dir)
+	runner := bdtest.IsolatedExec(dir)
 
 	tests := []struct {
 		name         string

@@ -20,38 +20,28 @@ import (
 // in scripts/seed-db.sh.
 const MeName = "Dana Seed"
 
-// seededEnv keeps the caller's environment from redirecting bd to another
+// isolatedEnv keeps the caller's environment from redirecting bd to another
 // database or overriding the seeded identity, and keeps bd from prompting or
 // colouring its output. bd treats an empty variable as unset.
 //
 // scripts/seed-db.sh must also run on its own, so it isolates itself the same
 // way: it unsets every variable emptied here and exports every other one.
-// TestSeededEnvMatchesTheSeedScript pins the two together.
-var seededEnv = []string{"BEADS_DIR=", "BEADS_DB=", "BEADS_ACTOR=", "BD_NON_INTERACTIVE=1", "NO_COLOR=1"}
+// TestIsolatedEnvMatchesTheSeedScript pins the two together.
+var isolatedEnv = []string{"BEADS_DIR=", "BEADS_DB=", "BEADS_ACTOR=", "BD_NON_INTERACTIVE=1", "NO_COLOR=1"}
 
-// SeededExec returns a runner executing the real bd in a seeded directory.
-func SeededExec(dir string) bd.Exec {
-	return bd.Exec{Dir: dir, Env: seededEnv}
-}
-
-// NoDatabaseExec returns a runner executing the real bd in dir, a directory
-// with no beads database, isolated from the caller's environment as
-// SeededExec is.
-func NoDatabaseExec(dir string) bd.Exec {
-	return bd.Exec{Dir: dir, Env: seededEnv}
+// IsolatedExec returns a runner executing the real bd in dir (a seeded
+// directory, or one with no beads database) isolated from the caller's
+// environment by isolatedEnv.
+func IsolatedExec(dir string) bd.Exec {
+	return bd.Exec{Dir: dir, Env: isolatedEnv}
 }
 
 // NoDatabase returns an empty temporary directory, with no beads database in
 // it or above it, removed when the test ends. It skips the test under -short
-// or when bd is not installed, as Seed does.
+// or when bd is not installed.
 func NoDatabase(t testing.TB) string {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("running the real bd is slow; skipped under -short")
-	}
-	if _, err := exec.LookPath("bd"); err != nil {
-		t.Skip("bd is not installed")
-	}
+	skipWithoutRealBd(t)
 	return t.TempDir()
 }
 
@@ -60,12 +50,7 @@ func NoDatabase(t testing.TB) string {
 // when bd is not installed.
 func Seed(t testing.TB) string {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("seeding a real bd database is slow; skipped under -short")
-	}
-	if _, err := exec.LookPath("bd"); err != nil {
-		t.Skip("bd is not installed")
-	}
+	skipWithoutRealBd(t)
 	dir := filepath.Join(t.TempDir(), "seed")
 	if _, err := SeedInto(context.Background(), dir); err != nil {
 		t.Fatal(err)
@@ -73,10 +58,22 @@ func Seed(t testing.TB) string {
 	return dir
 }
 
+// skipWithoutRealBd skips the test under -short, since running the real bd is
+// slow, or when bd is not installed.
+func skipWithoutRealBd(t testing.TB) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("running the real bd is slow; skipped under -short")
+	}
+	if _, err := exec.LookPath("bd"); err != nil {
+		t.Skip("bd is not installed")
+	}
+}
+
 // SeedInto runs scripts/seed-db.sh to create the seeded database in dir, which
 // must not exist or be empty, and returns the resolved directory.
 func SeedInto(ctx context.Context, dir string) (string, error) {
-	res, err := bd.Exec{Path: "sh", Env: seededEnv}.Run(ctx, repoFile(seedScriptPath), dir)
+	res, err := bd.Exec{Path: "sh", Env: isolatedEnv}.Run(ctx, repoFile(seedScriptPath), dir)
 	if err != nil {
 		return "", fmt.Errorf("seeding bd database in %s: %w", dir, err)
 	}
