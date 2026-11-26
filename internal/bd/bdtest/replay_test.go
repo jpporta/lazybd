@@ -1,0 +1,75 @@
+package bdtest_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/jpporta/lazybd/internal/bd"
+	"github.com/jpporta/lazybd/internal/bd/bdtest"
+)
+
+func TestReplayServesTheRecordedOutputOfARecordedCommand(t *testing.T) {
+	recs := []bdtest.Recording{
+		{Args: []string{"list", "--json"}, Stdout: "[]\n"},
+		{Args: []string{"show", "x-1", "--json"}, Stderr: "Error: no issue found\n", ExitCode: 1},
+	}
+	replay := bdtest.NewReplay(t, recs)
+
+	tests := []struct {
+		args []string
+		want bd.Result
+	}{
+		{args: []string{"list", "--json"}, want: bd.Result{Stdout: []byte("[]\n"), Stderr: []byte{}}},
+		{args: []string{"show", "x-1", "--json"}, want: bd.Result{Stdout: []byte{}, Stderr: []byte("Error: no issue found\n"), ExitCode: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			got, err := replay.Run(context.Background(), tt.args...)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if string(got.Stdout) != string(tt.want.Stdout) || string(got.Stderr) != string(tt.want.Stderr) || got.ExitCode != tt.want.ExitCode {
+				t.Errorf("Run(%v) = %+v, want %+v", tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplayRecordsTheCommandsIssued(t *testing.T) {
+	replay := bdtest.NewReplay(t, []bdtest.Recording{{Args: []string{"ready", "--json"}, Stdout: "[]"}})
+
+	_, _ = replay.Run(context.Background(), "ready", "--json")
+	_, _ = replay.Run(context.Background(), "ready", "--json")
+
+	got := fmt.Sprint(replay.Calls())
+	if want := "[[ready --json] [ready --json]]"; got != want {
+		t.Errorf("Calls() = %s, want %s", got, want)
+	}
+}
+
+func TestReplayFailsTheTestWhenACommandHasNoRecording(t *testing.T) {
+	spy := &failureSpy{TB: t}
+	replay := bdtest.NewReplay(spy, []bdtest.Recording{{Args: []string{"list", "--json"}}})
+
+	_, err := replay.Run(context.Background(), "list", "--json", "--all")
+
+	if err == nil {
+		t.Error("Run of an unrecorded command returned no error")
+	}
+	if len(spy.failures) != 1 || !strings.Contains(spy.failures[0], "list --json --all") {
+		t.Errorf("test failures = %q, want one naming the unrecorded command", spy.failures)
+	}
+}
+
+// failureSpy captures failures reported to a testing.TB so a test can assert
+// that the replay runner fails the test using it.
+type failureSpy struct {
+	testing.TB
+	failures []string
+}
+
+func (s *failureSpy) Errorf(format string, args ...any) {
+	s.failures = append(s.failures, fmt.Sprintf(format, args...))
+}
