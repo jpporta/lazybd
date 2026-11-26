@@ -56,6 +56,34 @@ type issueShape struct {
 	} `json:"dependencies"`
 }
 
+// doneStatuses returns the statuses in beads' done category, from the
+// recorded statuses: an Issue is Closed when its status is one of them.
+func doneStatuses(t *testing.T) map[string]bool {
+	t.Helper()
+	res, err := bdtest.SeededReplay(t).Run(context.Background(), "statuses", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type status struct {
+		Name     string `json:"name"`
+		Category string `json:"category"`
+	}
+	var statuses struct {
+		BuiltIn []status `json:"built_in_statuses"`
+		Custom  []status `json:"custom_statuses"`
+	}
+	if err := json.Unmarshal(res.Stdout, &statuses); err != nil {
+		t.Fatalf("decoding statuses: %v", err)
+	}
+	done := map[string]bool{}
+	for _, s := range append(statuses.BuiltIn, statuses.Custom...) {
+		if s.Category == "done" {
+			done[s.Name] = true
+		}
+	}
+	return done
+}
+
 func TestSeededRecordingsContainEveryShapeTheTestsNeed(t *testing.T) {
 	res, err := bdtest.SeededReplay(t).Run(context.Background(), "list", "--all", "--json", "-n", "0")
 	if err != nil {
@@ -69,8 +97,26 @@ func TestSeededRecordingsContainEveryShapeTheTestsNeed(t *testing.T) {
 	for _, issue := range list {
 		byID[issue.ID] = issue
 	}
-	parentOf := func(id string) string { return byID[id].Parent }
-	isClosed := func(id string) bool { return byID[id].Status == "closed" }
+	// A Child's parent is the target of its parent-child dependency; the
+	// top-level parent field is only a cross-check.
+	parentOf := func(id string) string {
+		for _, d := range byID[id].Dependencies {
+			if d.Type == "parent-child" {
+				return d.DependsOn
+			}
+		}
+		return ""
+	}
+	parentFieldAgrees := func() bool {
+		for id, issue := range byID {
+			if issue.Parent != parentOf(id) {
+				return false
+			}
+		}
+		return true
+	}
+	done := doneStatuses(t)
+	isClosed := func(id string) bool { return done[byID[id].Status] }
 	blockedBy := func(id, blocker string) bool {
 		for _, d := range byID[id].Dependencies {
 			if d.Type == "blocks" && d.DependsOn == blocker {
@@ -87,6 +133,7 @@ func TestSeededRecordingsContainEveryShapeTheTestsNeed(t *testing.T) {
 		{"a Top-level Epic", byID["seed-a"].Type == "epic" && parentOf("seed-a") == ""},
 		{"an Epic inside an Epic", byID["seed-a.2"].Type == "epic" && parentOf("seed-a.2") == "seed-a"},
 		{"a grandchild of a Top-level Epic", parentOf("seed-a.2.1") == "seed-a.2"},
+		{"a parent field agreeing with the parent-child dependency on every Issue", parentFieldAgrees()},
 		{"No-epic Issues", parentOf("seed-c") == "" && byID["seed-c"].Type != "epic" && parentOf("seed-d") == "" && byID["seed-d"].Type != "epic"},
 		{"a blocking dependency", blockedBy("seed-a.2.2", "seed-a.2.1") && blockedBy("seed-d", "seed-c")},
 		{"comments", byID["seed-a.2.1"].CommentCount > 0 && byID["seed-c"].CommentCount > 0},
