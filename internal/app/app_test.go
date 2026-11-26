@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -149,6 +151,24 @@ func TestTheSnapshotIsLoadedWithOneUnlimitedListCallIncludingClosedIssues(t *tes
 	// --all includes Closed Issues; -n 0 lifts bd's default limit of 50.
 	if want := []string{"list --all --json -n 0"}; !slices.Equal(lists, want) {
 		t.Errorf("list calls = %q, want %q", lists, want)
+	}
+}
+
+func TestLaunchingFromASubdirectoryShowsTheSameRepository(t *testing.T) {
+	sub := filepath.Join(bdtest.Seed(t), "docs", "guides")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The real bd runs in the launch directory, as it does for the lazybd
+	// binary; t.Chdir keeps this test from running in parallel.
+	t.Chdir(sub)
+
+	s := launch(t, bdtest.SeededExec(""))
+
+	for _, want := range []string{"Checkout redesign", "(no epic)"} {
+		if s.line(want) == "" {
+			t.Errorf("screen launched from %s does not show %q:\n%s", sub, want, s.screen())
+		}
 	}
 }
 
