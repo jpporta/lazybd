@@ -1,0 +1,152 @@
+// Package beads is lazybd's gateway to beads: it speaks in glossary terms and
+// owns every bd flag and all decoding of bd's JSON. It reaches bd only through
+// a bd.Runner.
+package beads
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jpporta/lazybd/internal/bd"
+)
+
+// Issue is one Issue in a Snapshot.
+type Issue struct {
+	ID       string
+	Title    string
+	Status   string
+	Type     string
+	Assignee string
+	Priority int
+	// Parent is the id of the Issue this one is a Child of, or "".
+	Parent string
+	// Closed reports whether Status is in beads' done category.
+	Closed bool
+}
+
+// IsEpic reports whether the Issue is an Epic.
+func (i Issue) IsEpic() bool { return i.Type == "epic" }
+
+// Snapshot is every Issue in the repository, Closed ones included, in no
+// particular order.
+type Snapshot struct {
+	Issues []Issue
+}
+
+// ErrCommandFailed means bd ran but exited with a non-zero status; the error
+// text carries bd's own message.
+var ErrCommandFailed = errors.New("bd command failed")
+
+// Gateway reads and writes beads through a bd.Runner.
+type Gateway struct {
+	runner bd.Runner
+}
+
+// NewGateway returns a Gateway running bd through runner.
+func NewGateway(runner bd.Runner) Gateway {
+	return Gateway{runner: runner}
+}
+
+// listArgs lists every Issue: -n 0 lifts bd's default limit of 50, which would
+// otherwise truncate the snapshot silently, and --all includes Closed Issues.
+var listArgs = []string{"list", "--all", "--json", "-n", "0"}
+
+// LoadSnapshot loads every Issue with one unlimited list call, and the
+// repository's statuses to tell which Issues are Closed.
+//
+// Outcomes:
+//
+//	both calls succeed          -> Snapshot, nil
+//	bd exits non-zero           -> error wrapping ErrCommandFailed, with bd's message
+//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
+//	bd prints unexpected output -> error describing the decoding failure
+func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
+	done, err := g.doneStatuses(ctx)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("loading snapshot: %w", err)
+	}
+	var listed []listedIssue
+	if err := g.readJSON(ctx, &listed, listArgs...); err != nil {
+		return Snapshot{}, fmt.Errorf("loading snapshot: %w", err)
+	}
+	snap := Snapshot{Issues: make([]Issue, 0, len(listed))}
+	for _, l := range listed {
+		snap.Issues = append(snap.Issues, Issue{
+			ID:       l.ID,
+			Title:    l.Title,
+			Status:   l.Status,
+			Type:     l.Type,
+			Assignee: l.Assignee,
+			Priority: l.Priority,
+			Parent:   l.parent(),
+			Closed:   done[l.Status],
+		})
+	}
+	return snap, nil
+}
+
+// listedIssue is one Issue as bd list --json prints it.
+type listedIssue struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Status       string `json:"status"`
+	Type         string `json:"issue_type"`
+	Assignee     string `json:"assignee"`
+	Priority     int    `json:"priority"`
+	Dependencies []struct {
+		DependsOn string `json:"depends_on_id"`
+		Type      string `json:"type"`
+	} `json:"dependencies"`
+}
+
+// parent returns the target of the Issue's parent-child dependency, which is
+// where bd records a Child's parent.
+func (l listedIssue) parent() string {
+	for _, d := range l.Dependencies {
+		if d.Type == "parent-child" {
+			return d.DependsOn
+		}
+	}
+	return ""
+}
+
+// doneStatuses returns the names of the statuses in beads' done category.
+func (g Gateway) doneStatuses(ctx context.Context) (map[string]bool, error) {
+	type status struct {
+		Name     string `json:"name"`
+		Category string `json:"category"`
+	}
+	var statuses struct {
+		BuiltIn []status `json:"built_in_statuses"`
+		Custom  []status `json:"custom_statuses"`
+	}
+	if err := g.readJSON(ctx, &statuses, "statuses", "--json"); err != nil {
+		return nil, err
+	}
+	done := map[string]bool{}
+	for _, s := range append(statuses.BuiltIn, statuses.Custom...) {
+		if s.Category == "done" {
+			done[s.Name] = true
+		}
+	}
+	return done, nil
+}
+
+// readJSON runs bd with args and decodes its standard output into v.
+func (g Gateway) readJSON(ctx context.Context, v any, args ...string) error {
+	cmd := "bd " + strings.Join(args, " ")
+	res, err := g.runner.Run(ctx, args...)
+	if err != nil {
+		return fmt.Errorf("running %s: %w", cmd, err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("%s: %w (exit status %d): %s", cmd, ErrCommandFailed, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+	}
+	if err := json.Unmarshal(res.Stdout, v); err != nil {
+		return fmt.Errorf("decoding output of %s: %w", cmd, err)
+	}
+	return nil
+}
