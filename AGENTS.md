@@ -60,8 +60,8 @@ scripts/seed-db.sh [DIR]                # create the seeded beads database in DI
 go run ./internal/bd/bdtest/rerecord    # regenerate internal/bd/bdtest/recordings/seeded.json
 ```
 
-- Every bd access goes through the `bd.Runner` seam in `internal/bd` (docs/adr/0001). Tests substitute `bdtest.SeededReplay(t)`, which serves output recorded from the seeded database and fails the test on any bd command it has no recording for.
-- A test needing a new bd command adds it to `bdtest.RecordedCommands` and reruns `rerecord`. Never edit `recordings/seeded.json` by hand.
+- Every bd access from application code goes through the `bd.Runner` seam in `internal/bd` (docs/adr/0001). Test seeding is the exception: it runs `scripts/seed-db.sh`. Tests substitute `bdtest.SeededReplay(t)`, which serves output recorded from the seeded database and fails the test on any bd command it has no recording for.
+- A test needing a new bd command adds it to `bdtest.RecordedCommands` and reruns `rerecord`. Never edit `recordings/seeded.json` by hand. Rerecording an unchanged seed must leave the file unchanged: recordings fix every timestamp, revision and comment id, and list Issues in id order, so code must not depend on bd's times or output order.
 - Changing the shapes in `scripts/seed-db.sh` also means rerunning `rerecord`. Me in the seeded database is `bdtest.MeName`, which must match `ME_NAME` in the script.
 - The seeded database always lives in a throwaway directory with its own git repository and `.beads`; never point the seed script or a test at this repository's `.beads`.
 - Tests that write through bd use `bdtest.Seed(t)` for a fresh database and `bdtest.SeededExec(dir)` to run the real bd there.
