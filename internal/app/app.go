@@ -81,6 +81,10 @@ func (m Model) View() tea.View {
 		return tea.NewView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
 			m.err))
+	case errors.Is(m.err, beads.ErrNoDatabase):
+		return tea.NewView(errorScreen("No beads database found from this directory.",
+			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
+			m.err))
 	case m.err != nil:
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}

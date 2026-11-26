@@ -4,6 +4,7 @@
 package beads
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,14 @@ type Snapshot struct {
 // text carries bd's own message.
 var ErrCommandFailed = errors.New("bd command failed")
 
+// ErrNoDatabase means bd ran but found no beads database from the directory it
+// runs in; the error text carries bd's own message.
+var ErrNoDatabase = errors.New("no beads database")
+
+// noDatabaseMessage is what bd prints on standard error when it finds no
+// beads database (bd 1.3.4).
+const noDatabaseMessage = "no beads database found"
+
 // Gateway reads and writes beads through a bd.Runner.
 type Gateway struct {
 	runner bd.Runner
@@ -58,7 +67,8 @@ var listArgs = []string{"list", "--all", "--json", "-n", "0"}
 // Outcomes:
 //
 //	both calls succeed          -> Snapshot, nil
-//	bd exits non-zero           -> error wrapping ErrCommandFailed, with bd's message
+//	no beads database           -> error wrapping ErrNoDatabase, with bd's message
+//	bd exits non-zero otherwise -> error wrapping ErrCommandFailed, with bd's message
 //	bd cannot be run            -> error wrapping bd.ErrNotRunnable
 //	bd prints unexpected output -> error describing the decoding failure
 func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
@@ -137,7 +147,11 @@ func (g Gateway) readJSON(ctx context.Context, v any, args ...string) error {
 		return fmt.Errorf("running %s: %w", cmd, err)
 	}
 	if res.ExitCode != 0 {
-		return fmt.Errorf("%s: %w (exit status %d): %s", cmd, ErrCommandFailed, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
+		failure := ErrCommandFailed
+		if bytes.Contains(res.Stderr, []byte(noDatabaseMessage)) {
+			failure = ErrNoDatabase
+		}
+		return fmt.Errorf("%s: %w (exit status %d): %s", cmd, failure, res.ExitCode, strings.TrimSpace(string(res.Stderr)))
 	}
 	if err := json.Unmarshal(res.Stdout, v); err != nil {
 		return fmt.Errorf("decoding output of %s: %w", cmd, err)

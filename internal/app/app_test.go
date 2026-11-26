@@ -246,6 +246,11 @@ func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
 			runner: missingBd,
 			want:   []string{"lazybd could not run bd", "Install beads", "bd is on your PATH"},
 		},
+		{
+			name:   "there is no beads database",
+			runner: func(t *testing.T) bd.Runner { return bdtest.NoDatabaseReplay(t) },
+			want:   []string{"No beads database found", "Run bd init"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

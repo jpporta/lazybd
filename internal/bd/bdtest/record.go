@@ -20,6 +20,14 @@ var RecordedCommands = append([][]string{
 	{"statuses", "--json"},
 }, showCommands(append(slices.Clone(seededIDs), "seed-nope"))...)
 
+// NoDatabaseCommands are the bd commands whose output in a directory with no
+// beads database is recorded for NoDatabaseReplay: the reads lazybd makes at
+// launch. Like RecordedCommands, they are regenerated, never edited by hand.
+var NoDatabaseCommands = [][]string{
+	{"list", "--all", "--json", "-n", "0"},
+	{"statuses", "--json"},
+}
+
 // seededIDs are the ids of every Issue in the seeded database, in the order
 // scripts/seed-db.sh creates them.
 var seededIDs = []string{
@@ -42,6 +50,13 @@ const seededRecordingsPath = "recordings/seeded.json"
 
 //go:embed recordings/seeded.json
 var seededRecordings []byte
+
+// noDatabaseRecordingsPath is where the recordings of NoDatabaseCommands
+// live, relative to this package's directory.
+const noDatabaseRecordingsPath = "recordings/no-database.json"
+
+//go:embed recordings/no-database.json
+var noDatabaseRecordings []byte
 
 // Record runs each command through runner and returns what it produced, with
 // the JSON on standard output normalised so that recording the same seed twice
@@ -67,9 +82,23 @@ func Record(ctx context.Context, runner bd.Runner, commands [][]string) ([]Recor
 // the seeded database.
 func SeededReplay(t testing.TB) *Replay {
 	t.Helper()
+	return committedReplay(t, seededRecordings, seededRecordingsPath)
+}
+
+// NoDatabaseReplay returns a Replay serving the committed recordings taken in
+// a directory with no beads database.
+func NoDatabaseReplay(t testing.TB) *Replay {
+	t.Helper()
+	return committedReplay(t, noDatabaseRecordings, noDatabaseRecordingsPath)
+}
+
+// committedReplay returns a Replay serving the recordings in data, read from
+// the committed file at path.
+func committedReplay(t testing.TB, data []byte, path string) *Replay {
+	t.Helper()
 	var recs []Recording
-	if err := json.Unmarshal(seededRecordings, &recs); err != nil {
-		t.Fatalf("decoding %s: %v", seededRecordingsPath, err)
+	if err := json.Unmarshal(data, &recs); err != nil {
+		t.Fatalf("decoding %s: %v", path, err)
 	}
 	return NewReplay(t, recs)
 }
