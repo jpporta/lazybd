@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -112,7 +113,16 @@ func (m Model) issues() []tree.Row {
 
 // View renders the screen.
 func (m Model) View() tea.View {
-	if m.err != nil {
+	switch {
+	case errors.Is(m.err, bd.ErrNotRunnable):
+		return tea.NewView(errorScreen("lazybd could not run bd.",
+			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
+			m.err))
+	case errors.Is(m.err, beads.ErrNoDatabase):
+		return tea.NewView(errorScreen("No beads database found from this directory.",
+			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
+			m.err))
+	case m.err != nil:
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}
 	epics := m.epics()
@@ -153,6 +163,12 @@ func pane(heading string, lines []string, height int, focused bool) string {
 	}
 	content := headingStyle.Render(heading) + "\n" + strings.Join(lines, "\n")
 	return style.Height(height).Render(content)
+}
+
+// errorScreen renders a screen shown instead of the panes when lazybd cannot
+// show anything: what went wrong, how to fix it, bd's error and how to quit.
+func errorScreen(problem, fix string, err error) string {
+	return fmt.Sprintf("%s\n\n%s\n\n%v\n\nq quit\n", headingStyle.Render(problem), fix, err)
 }
 
 var (

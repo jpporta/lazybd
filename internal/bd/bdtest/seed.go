@@ -34,6 +34,27 @@ func SeededExec(dir string) bd.Exec {
 	return bd.Exec{Dir: dir, Env: seededEnv}
 }
 
+// NoDatabaseExec returns a runner executing the real bd in dir, a directory
+// with no beads database, isolated from the caller's environment as
+// SeededExec is.
+func NoDatabaseExec(dir string) bd.Exec {
+	return bd.Exec{Dir: dir, Env: seededEnv}
+}
+
+// NoDatabase returns an empty temporary directory, with no beads database in
+// it or above it, removed when the test ends. It skips the test under -short
+// or when bd is not installed, as Seed does.
+func NoDatabase(t testing.TB) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("running the real bd is slow; skipped under -short")
+	}
+	if _, err := exec.LookPath("bd"); err != nil {
+		t.Skip("bd is not installed")
+	}
+	return t.TempDir()
+}
+
 // Seed creates a fresh seeded database in a temporary directory removed when
 // the test ends, and returns that directory. It skips the test under -short or
 // when bd is not installed.
@@ -73,6 +94,12 @@ const seedScriptPath = "scripts/seed-db.sh"
 // SeededReplay serves, for the command that regenerates it.
 func SeededRecordingsFile() string {
 	return repoFile(filepath.Join("internal", "bd", "bdtest", seededRecordingsPath))
+}
+
+// NoDatabaseRecordingsFile returns the path of the committed recordings file
+// that NoDatabaseReplay serves, for the command that regenerates it.
+func NoDatabaseRecordingsFile() string {
+	return repoFile(filepath.Join("internal", "bd", "bdtest", noDatabaseRecordingsPath))
 }
 
 // repoFile returns the path of a file given relative to the repository root,
