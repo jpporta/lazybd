@@ -437,6 +437,22 @@ func (g Gateway) Unassign(ctx context.Context, id string) error {
 	return g.Assign(ctx, id, "")
 }
 
+// Close closes the Issue with id, recording reason as why when it is not
+// empty. Its outcomes are Assign's; bd refuses, for one, to close an Issue
+// with Children that are not Closed.
+func (g Gateway) Close(ctx context.Context, id, reason string) error {
+	args := []string{"close", id}
+	if reason != "" {
+		args = append(args, "--reason", reason)
+	}
+	return g.write(ctx, args...)
+}
+
+// Reopen reopens the Closed Issue with id. Its outcomes are Assign's.
+func (g Gateway) Reopen(ctx context.Context, id string) error {
+	return g.write(ctx, "reopen", id)
+}
+
 // write runs a bd command that changes beads. What bd prints on success is
 // ignored: lazybd reloads the snapshot to see the change.
 func (g Gateway) write(ctx context.Context, args ...string) error {
