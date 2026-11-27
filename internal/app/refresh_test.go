@@ -232,3 +232,32 @@ func TestEachSuccessfulReloadUpdatesTheLoadTime(t *testing.T) {
 		t.Errorf("after a reload a minute later the status line is %q, want it to say loaded 14:06:09", got)
 	}
 }
+
+func TestATickWhileAReloadIsInFlightLetsThatReloadFinish(t *testing.T) {
+	failing := false
+	replay := bdtest.SeededReplay(t)
+	s := launch(t, flaky{Runner: replay, failing: &failing})
+	s.resize(100, 12)
+
+	// A reload slower than the timer: it is still in flight at the next
+	// tick.
+	slow := s.pressHeld(rKey)
+	s.tick()
+	if got := snapshotLoads(replay); got != 1 {
+		t.Errorf("a tick while a reload was in flight started another: %d snapshot loads, want only the one at launch", got)
+	}
+	// The slow reload fails, so its result, once shown, marks the snapshot
+	// stale. flaky fails it without passing it to replay.
+	failing = true
+	s.run(slow)
+
+	if got := s.statusLine(); !strings.Contains(got, staleMarker) {
+		t.Errorf("the slow reload's result was not shown: the status line is %q, want it marked %s", got, staleMarker)
+	}
+
+	failing = false
+	s.tick()
+	if got := snapshotLoads(replay); got != 2 {
+		t.Errorf("a tick after the slow reload finished left %d snapshot loads in all, want 2: one at launch and one for the tick", got)
+	}
+}

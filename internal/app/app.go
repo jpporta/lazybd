@@ -41,6 +41,9 @@ type Model struct {
 	// reloads counts the reloads requested since launch; only the result of
 	// the latest is shown.
 	reloads int
+	// loading is set while the latest snapshot load, at launch or for a
+	// reload, has not returned.
+	loading bool
 	// repository is the name of the repository shown, or "" until bd has
 	// named it.
 	repository string
@@ -92,10 +95,13 @@ type position struct {
 // call the application makes. The agent catalogue is read from agentDirs,
 // the user-level and repository-level agent definition directories.
 func New(ctx context.Context, runner bd.Runner, now func() time.Time, every time.Duration, agentDirs ...string) Model {
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every, agentDirs: agentDirs}
+	// Init starts the launch's snapshot load.
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every, agentDirs: agentDirs, loading: true}
 }
 
-// Tick is the refresh timer's message: it reloads the snapshot.
+// Tick is the refresh timer's message: it reloads the snapshot, unless a
+// load is still in flight. A bd slower than the timer then shows each result
+// it returns, rather than every result being superseded before it arrives.
 type Tick struct{}
 
 // snapshotLoaded carries the result of loading a snapshot, which reload
@@ -156,6 +162,7 @@ func (m Model) loadSnapshot(reload int) tea.Cmd {
 // reload requests a new snapshot, superseding any reload still in flight.
 func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
+	m.loading = true
 	return m, m.loadSnapshot(m.reloads)
 }
 
@@ -185,6 +192,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotLoaded:
 		m = m.showSnapshot(msg)
 	case Tick:
+		if m.loading {
+			return m, m.nextTick()
+		}
 		m, reload := m.reload()
 		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
@@ -220,6 +230,7 @@ func (m Model) showSnapshot(msg snapshotLoaded) Model {
 	if msg.reload != m.reloads {
 		return m
 	}
+	m.loading = false
 	if msg.err != nil && !m.loadedAt.IsZero() {
 		m.stale = true
 		return m
