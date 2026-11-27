@@ -83,9 +83,15 @@ func (m Model) assign(picked assigneePicked) tea.Cmd {
 }
 
 // matches returns the entries matching the typed text, in the picker's
-// order.
+// order. A name matches by fuzzy match. unassignedEntry matches only while
+// the text begins it, ignoring case: a new name, which Enter assigns as
+// typed, often fuzzy-matches "unassigned", and Enter must not unassign
+// instead.
 func (p assigneePicker) matches() []pickerEntry {
 	return slices.DeleteFunc(slices.Clone(p.entries), func(e pickerEntry) bool {
+		if e.unassign {
+			return !strings.HasPrefix(e.name, strings.ToLower(p.query))
+		}
 		return !fuzzyMatch(e.name, p.query)
 	})
 }
