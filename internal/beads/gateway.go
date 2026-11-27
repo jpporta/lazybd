@@ -35,15 +35,27 @@ type Issue struct {
 	Parent string
 	// Closed reports whether Status is in beads' done category.
 	Closed bool
+	// Ready reports whether bd ready lists the Issue.
+	Ready bool
 }
 
 // IsEpic reports whether the Issue is an Epic.
 func (i Issue) IsEpic() bool { return i.Type == "epic" }
 
 // Snapshot is every Issue in the repository, Closed ones included, in no
-// particular order.
+// particular order, and the statuses the repository offers.
 type Snapshot struct {
 	Issues []Issue
+	// Statuses are the built-in statuses, then the custom ones, each in the
+	// order bd lists them.
+	Statuses []Status
+}
+
+// Status is one of the statuses a repository offers.
+type Status struct {
+	Name string
+	// Icon is the symbol beads gives the status, or "" when it has none.
+	Icon string
 }
 
 // ErrCommandFailed means bd ran but exited with a non-zero status; the error
@@ -72,13 +84,16 @@ func NewGateway(runner bd.Runner) Gateway {
 // otherwise truncate the snapshot silently, and --all includes Closed Issues.
 var listArgs = []string{"list", "--all", "--json", "-n", "0"}
 
-// LoadSnapshot loads every Issue with one unlimited list call, and the
+// readyArgs lists every Ready Issue, without bd's default limit of 50.
+var readyArgs = []string{"ready", "--json", "-n", "0"}
+
+// LoadSnapshot loads every Issue with one unlimited list call, the
 // repository's statuses to tell which Issues are Closed and give each status
-// its symbol.
+// its symbol, and the Ready Issues as bd ready decides them.
 //
 // Outcomes:
 //
-//	both calls succeed          -> Snapshot, nil
+//	every call succeeds         -> Snapshot, nil
 //	no beads database           -> error wrapping ErrNoDatabase, with bd's message
 //	bd exits non-zero otherwise -> error wrapping ErrCommandFailed, with bd's message
 //	bd cannot be run            -> error wrapping bd.ErrNotRunnable
@@ -92,18 +107,34 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 	if err := g.readJSON(ctx, &listed, listArgs...); err != nil {
 		return Snapshot{}, fmt.Errorf("loading snapshot: %w", err)
 	}
+	var ready []struct {
+		ID string `json:"id"`
+	}
+	if err := g.readJSON(ctx, &ready, readyArgs...); err != nil {
+		return Snapshot{}, fmt.Errorf("loading snapshot: %w", err)
+	}
+	isReady := map[string]bool{}
+	for _, r := range ready {
+		isReady[r.ID] = true
+	}
+	byName := map[string]status{}
 	snap := Snapshot{Issues: make([]Issue, 0, len(listed))}
+	for _, s := range statuses {
+		byName[s.Name] = s
+		snap.Statuses = append(snap.Statuses, Status{Name: s.Name, Icon: s.Icon})
+	}
 	for _, l := range listed {
 		snap.Issues = append(snap.Issues, Issue{
 			ID:         l.ID,
 			Title:      l.Title,
 			Status:     l.Status,
-			StatusIcon: statuses[l.Status].Icon,
+			StatusIcon: byName[l.Status].Icon,
 			Type:       l.Type,
 			Priority:   l.Priority,
 			Assignee:   l.Assignee,
 			Parent:     l.parent(),
-			Closed:     statuses[l.Status].Category == "done",
+			Closed:     byName[l.Status].Category == "done",
+			Ready:      isReady[l.ID],
 		})
 	}
 	return snap, nil
@@ -133,6 +164,34 @@ func (g Gateway) Repository(ctx context.Context) (string, error) {
 		return "", errors.New("finding the repository: bd where reported no beads directory")
 	}
 	return filepath.Base(filepath.Dir(where.Path)), nil
+}
+
+// meArgs previews creating an Issue without creating it. bd names its actor
+// as the preview's creator, resolved as bd resolves it for every write:
+// $BEADS_ACTOR, else git user.name, else $USER.
+var meArgs = []string{"create", "--dry-run", "--json", "lazybd: who is Me"}
+
+// Me returns Me: the identity bd writes as assignee when the user claims an
+// Issue, read from bd rather than resolved again, so it is the exact string
+// bd would record.
+//
+// Outcomes:
+//
+//	bd names its actor          -> that name, nil
+//	bd exits non-zero           -> error wrapping ErrCommandFailed or ErrNoDatabase
+//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
+//	bd prints unexpected output -> error describing the decoding failure
+func (g Gateway) Me(ctx context.Context) (string, error) {
+	var preview struct {
+		CreatedBy string `json:"created_by"`
+	}
+	if err := g.readJSON(ctx, &preview, meArgs...); err != nil {
+		return "", fmt.Errorf("identifying Me: %w", err)
+	}
+	if preview.CreatedBy == "" {
+		return "", errors.New("identifying Me: bd named no actor")
+	}
+	return preview.CreatedBy, nil
 }
 
 // Detail is one Issue's full detail, as the detail page shows it.
@@ -309,8 +368,9 @@ type status struct {
 	Category string `json:"category"`
 }
 
-// statuses returns the repository's statuses, built-in and custom, by name.
-func (g Gateway) statuses(ctx context.Context) (map[string]status, error) {
+// statuses returns the repository's statuses: the built-in ones, then the
+// custom ones.
+func (g Gateway) statuses(ctx context.Context) ([]status, error) {
 	var listed struct {
 		BuiltIn []status `json:"built_in_statuses"`
 		Custom  []status `json:"custom_statuses"`
@@ -318,11 +378,7 @@ func (g Gateway) statuses(ctx context.Context) (map[string]status, error) {
 	if err := g.readJSON(ctx, &listed, "statuses", "--json"); err != nil {
 		return nil, err
 	}
-	byName := map[string]status{}
-	for _, s := range append(listed.BuiltIn, listed.Custom...) {
-		byName[s.Name] = s
-	}
-	return byName, nil
+	return append(listed.BuiltIn, listed.Custom...), nil
 }
 
 // readJSON runs bd with args and decodes its standard output into v.
@@ -343,35 +399,6 @@ func (g Gateway) readJSON(ctx context.Context, v any, args ...string) error {
 		return fmt.Errorf("decoding output of %s: %w", cmd, err)
 	}
 	return nil
-}
-
-// meArgs previews, without creating it, an Issue created by Me: bd fills in
-// its creator with the identity it acts as, resolved as bd resolves it for
-// every write ($BEADS_ACTOR, else git user.name, else $USER). bd has no
-// command that prints that identity on its own.
-var meArgs = []string{"create", "--dry-run", "--json", "lazybd: who is Me"}
-
-// Me returns the identity bd acts as for the person running lazybd: the
-// Assignee bd writes when Me claims an Issue.
-//
-// Outcomes:
-//
-//	bd names its identity       -> Me, nil
-//	no beads database           -> error wrapping ErrNoDatabase, with bd's message
-//	bd exits non-zero otherwise -> error wrapping ErrCommandFailed, with bd's message
-//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
-//	bd prints unexpected output -> error describing the decoding failure
-func (g Gateway) Me(ctx context.Context) (string, error) {
-	var preview struct {
-		CreatedBy string `json:"created_by"`
-	}
-	if err := g.readJSON(ctx, &preview, meArgs...); err != nil {
-		return "", fmt.Errorf("finding who Me is: %w", err)
-	}
-	if preview.CreatedBy == "" {
-		return "", errors.New("finding who Me is: bd named no identity")
-	}
-	return preview.CreatedBy, nil
 }
 
 // WriteError is a change bd refused. Message is bd's own explanation, fit to

@@ -45,7 +45,7 @@ var keyMap = []keyGroup{
 		{"/", "filter by id and title; Enter keeps it, Esc clears it"},
 		{"R", "show only Ready Issues"},
 		{"m", "show only Issues assigned to Me"},
-		{"f", "show only one status"},
+		{"f", "show only one status, or any status again"},
 		{"c", "show or hide Closed Issues"},
 	}},
 	{heading: "General", bindings: []binding{

@@ -127,3 +127,39 @@ func TestAnEntryWhoseChildrenAreAllHiddenIsNotDrillable(t *testing.T) {
 		t.Errorf("e lists %q, want %q", got, want)
 	}
 }
+
+func TestReadyMineAndStatusFiltersCombine(t *testing.T) {
+	with := func(issue beads.Issue, change func(*beads.Issue)) beads.Issue {
+		change(&issue)
+		return issue
+	}
+	snap := beads.Snapshot{Issues: []beads.Issue{
+		epic("e", ""),
+		with(task("e.1", "e"), func(i *beads.Issue) { i.Ready, i.Assignee = true, "Me" }),
+		with(task("e.2", "e"), func(i *beads.Issue) { i.Ready, i.Assignee = true, "Someone" }),
+		with(task("e.3", "e"), func(i *beads.Issue) { i.Assignee, i.Status = "Me", "blocked" }),
+		with(task("e.4", "e"), func(i *beads.Issue) { i.Status = "blocked" }),
+	}}
+	e := find(t, tree.Top(snap, tree.Filter{}), "e")
+
+	tests := []struct {
+		name   string
+		filter tree.Filter
+		want   []string
+	}{
+		{name: "Ready", filter: tree.Filter{Ready: true}, want: []string{"e.1", "e.2"}},
+		{name: "mine", filter: tree.Filter{Mine: true, Me: "Me"}, want: []string{"e.1", "e.3"}},
+		{name: "Ready and mine", filter: tree.Filter{Ready: true, Mine: true, Me: "Me"}, want: []string{"e.1"}},
+		{name: "a status", filter: tree.Filter{Status: "blocked"}, want: []string{"e.3", "e.4"}},
+		{name: "a status and mine", filter: tree.Filter{Status: "blocked", Mine: true, Me: "Me"}, want: []string{"e.3"}},
+		// Me unknown: nothing is assigned to Me, not even the unassigned e.4.
+		{name: "mine with Me unknown", filter: tree.Filter{Mine: true}, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ids(tree.Children(snap, e, tt.filter)); !slices.Equal(got, tt.want) {
+				t.Errorf("e lists %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

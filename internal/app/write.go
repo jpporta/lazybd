@@ -97,14 +97,11 @@ func (m Model) toggleAssignedToMe() (Model, tea.Cmd) {
 	if !ok || entry.NoEpic {
 		return m, nil
 	}
-	if m.me == "" {
-		reason := "lazybd is still asking bd who Me is; try again in a moment"
-		if m.meErr != nil {
-			reason = m.meErr.Error()
-		}
-		return m.say(message{text: reason, failed: true}), nil
+	me := m.filter.Me
+	if me == "" {
+		return m.say(message{text: "lazybd does not know who Me is: bd has not named its identity", failed: true}), nil
 	}
-	id, me := entry.Issue.ID, m.me
+	id := entry.Issue.ID
 	if entry.Issue.Assignee == me {
 		return m, m.write(id+" unassigned", func(ctx context.Context) error {
 			return m.gateway.Unassign(ctx, id)

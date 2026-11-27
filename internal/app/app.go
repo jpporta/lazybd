@@ -43,10 +43,6 @@ type Model struct {
 	// repository is the name of the repository shown, or "" until bd has
 	// named it.
 	repository string
-	// me is the identity bd acts as, or "" until bd has named it; meErr is
-	// why bd could not.
-	me    string
-	meErr error
 	// message reports the outcome of the last action until the next key
 	// press.
 	message message
@@ -111,22 +107,25 @@ type repositoryNamed struct {
 	name string
 }
 
-// meNamed carries the identity bd acts as, or why bd could not name it.
-type meNamed struct {
-	me  string
-	err error
+// meIdentified carries Me, or "" when bd could not name it.
+type meIdentified struct {
+	name string
 }
 
 // Init loads the first snapshot, the repository's name and who Me is, and
 // starts the refresh timer.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.nameMe, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.nextTick())
 }
 
-// nameMe asks bd which identity it acts as.
-func (m Model) nameMe() tea.Msg {
-	me, err := m.gateway.Me(m.ctx)
-	return meNamed{me: me, err: err}
+// identifyMe reads who Me is. Failing to read it leaves Me unknown, so that
+// showing only Issues assigned to Me shows none.
+func (m Model) identifyMe() tea.Msg {
+	name, err := m.gateway.Me(m.ctx)
+	if err != nil {
+		return meIdentified{}
+	}
+	return meIdentified{name: name}
 }
 
 // loadSnapshot returns the command loading a snapshot for the given reload.
@@ -173,8 +172,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
 		m.repository = msg.name
-	case meNamed:
-		m.me, m.meErr = msg.me, msg.err
+	case meIdentified:
+		m = m.refilter(func(f *tree.Filter) { f.Me = msg.name })
+	case statusPicked:
+		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
 	case wrote:
 		return m.showWrite(msg)
 	case detailLoaded:
@@ -281,6 +282,12 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		return m.toggleAssignedToMe()
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
+	case "R":
+		m = m.refilter(func(f *tree.Filter) { f.Ready = !f.Ready })
+	case "m":
+		m = m.refilter(func(f *tree.Filter) { f.Mine = !f.Mine })
+	case "f":
+		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
 	case "/":
 		m.typing = true
 	case "esc":
@@ -537,6 +544,15 @@ func (m Model) activeFilters() []string {
 	var names []string
 	if !m.filter.ShowClosed {
 		names = append(names, "Closed hidden")
+	}
+	if m.filter.Ready {
+		names = append(names, "Ready only")
+	}
+	if m.filter.Mine {
+		names = append(names, "assigned to Me")
+	}
+	if m.filter.Status != "" {
+		names = append(names, "status "+m.filter.Status)
 	}
 	switch {
 	case m.typing:
