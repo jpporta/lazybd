@@ -108,7 +108,7 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
-// Detail is one Issue's full detail, as the detail pane shows it.
+// Detail is one Issue's full detail, as the detail page shows it.
 type Detail struct {
 	ID     string
 	Title  string

@@ -95,59 +95,28 @@ func (s *session) line(text string) string {
 	return ""
 }
 
-// pane returns the content lines of the bordered pane whose first line is
-// heading, without their borders, and whether the pane is drawn with the
-// heavy border that marks the focused pane. ok is false when no pane has
-// that heading.
-func (s *session) pane(heading string) (lines []string, focused, ok bool) {
-	var columns [][]string
-	var heavy []bool
+// header returns the screen's first line: the path to what is shown.
+func (s *session) header() string {
 	for l := range strings.Lines(s.screen()) {
-		cells, thick := paneCells(strings.TrimRight(l, "\n"))
-		for len(columns) < len(cells) {
-			columns, heavy = append(columns, nil), append(heavy, false)
-		}
-		for i, cell := range cells {
-			columns[i] = append(columns[i], cell)
-			heavy[i] = heavy[i] || thick[i]
-		}
+		return strings.TrimSpace(l)
 	}
-	for i, column := range columns {
-		if len(column) > 0 && strings.TrimSpace(column[0]) == heading {
-			return column[1:], heavy[i], true
-		}
-	}
-	return nil, false, false
+	return ""
 }
 
-// paneCells splits one screen line into the text between each pair of pane
-// borders, reporting for each whether its left border is heavy. Lines with no
-// vertical border, such as the top and bottom of a box, have no cells.
-func paneCells(line string) (cells []string, heavy []bool) {
-	var cell strings.Builder
-	inside, thick := false, false
-	for _, r := range line {
-		if r != lightBorder && r != heavyBorder {
-			cell.WriteRune(r)
-			continue
-		}
-		if inside {
-			cells, heavy = append(cells, strings.TrimRight(cell.String(), " ")), append(heavy, thick)
-		}
-		cell.Reset()
-		inside, thick = !inside, r == heavyBorder
+// body returns the screen's lines below the header: a listing's rows, or a
+// detail page's lines.
+func (s *session) body() []string {
+	lines := strings.Split(strings.TrimRight(s.screen(), "\n"), "\n")
+	if len(lines) == 0 {
+		return nil
 	}
-	return cells, heavy
+	return lines[1:]
 }
 
-// The vertical borders of an unfocused and of the focused pane.
-const lightBorder, heavyBorder = '│', '┃'
-
-// paneLine returns the line of the pane under heading that contains text, or
-// "" when there is none.
-func (s *session) paneLine(heading, text string) string {
-	lines, _, _ := s.pane(heading)
-	for _, l := range lines {
+// bodyLine returns the line below the header that contains text, or "" when
+// there is none.
+func (s *session) bodyLine(text string) string {
+	for _, l := range s.body() {
 		if strings.Contains(l, text) {
 			return l
 		}
@@ -155,66 +124,90 @@ func (s *session) paneLine(heading, text string) string {
 	return ""
 }
 
+// selected returns the listing's row under the cursor, or "" when no row is
+// marked.
+func (s *session) selected() string {
+	return s.bodyLine(selectionMarker)
+}
+
 // issueID matches the ids of the seeded Issues.
 var issueID = regexp.MustCompile(`seed-[a-z0-9.]+`)
 
-// outline returns the Issues pane as an outline: one id per row, indented two
-// spaces per level of nesting on screen, whatever the pane's own indentation
-// width.
-func (s *session) outline() string {
-	lines, _, _ := s.pane("Issues")
-	type row struct {
-		id     string
-		column int
-	}
-	var rows []row
-	var columns []int
-	for _, l := range lines {
-		loc := issueID.FindStringIndex(l)
-		if loc == nil {
+// listed returns the listing's rows as ids, in screen order: "(no epic)" for
+// the No-epic Issues entry, followed by " ›" when the row is marked as having
+// Children.
+func (s *session) listed() []string {
+	var out []string
+	for _, l := range s.body() {
+		id := issueID.FindString(l)
+		if strings.Contains(l, "(no epic)") {
+			id = "(no epic)"
+		}
+		if id == "" {
 			continue
 		}
-		column := utf8.RuneCountInString(l[:loc[0]])
-		rows = append(rows, row{id: l[loc[0]:loc[1]], column: column})
-		if !slices.Contains(columns, column) {
-			columns = append(columns, column)
+		if strings.Contains(l, childrenMarker) {
+			id += " " + childrenMarker
 		}
+		out = append(out, id)
 	}
-	slices.Sort(columns)
-	var b strings.Builder
-	for _, r := range rows {
-		b.WriteString(strings.Repeat("  ", slices.Index(columns, r.column)) + r.id + "\n")
-	}
-	return b.String()
+	return out
 }
 
-func TestTheIssuesPaneShowsTheSelectedEpicsDescendantsAsAnIndentedTree(t *testing.T) {
+// childrenMarker is how the screen marks a row that has Children.
+const childrenMarker = "›"
+
+func TestLazybdOpensOnTheTopLevelListing(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
-	// seed-a.2 is an Epic nested in seed-a, with two Children of its own.
-	// seed-a.3 is Closed and hidden; seed-a.4 is Closed but stays, above its
-	// Child seed-a.4.1, which is not Closed.
-	want := `seed-a.1
-seed-a.2
-  seed-a.2.1
-  seed-a.2.2
-seed-a.4
-  seed-a.4.1
-`
-	if got := s.outline(); got != want {
-		t.Errorf("Issues pane outline:\n%s\nwant:\n%s\nscreen:\n%s", got, want, s.screen())
+	// seed-a is the only Top-level Epic that is not all Closed; seed-a.2 is an
+	// Epic but a Child of seed-a; seed-c and seed-d are the No-epic Issues.
+	if got, want := s.listed(), []string{"seed-a ›", "(no epic) ›"}; !slices.Equal(got, want) {
+		t.Errorf("top-level listing = %q, want %q\nscreen:\n%s", got, want, s.screen())
+	}
+	if got := s.header(); got != "/" {
+		t.Errorf("header = %q, want %q", got, "/")
 	}
 }
 
-func TestMovingTheEpicsSelectionUpdatesTheIssuesPane(t *testing.T) {
+func TestEachTopLevelEntryShowsItsProgress(t *testing.T) {
 	tests := []struct {
-		name string
-		keys string
-		want string
+		entry string
+		want  []string
 	}{
-		// seed-c and seed-d are the No-epic Issues.
-		{name: "j onto (no epic) lists the No-epic Issues", keys: "j", want: "seed-c\nseed-d\n"},
-		{name: "k back onto the Epic lists its descendants", keys: "jk", want: "seed-a.1\nseed-a.2\n  seed-a.2.1\n  seed-a.2.2\nseed-a.4\n  seed-a.4.1\n"},
+		// seed-a has seven descendants at every depth, of which seed-a.3 and
+		// seed-a.4 are Closed.
+		{entry: "seed-a ", want: []string{"Checkout redesign", "2/7"}},
+		// seed-c and seed-d are the No-epic Issues, neither of them Closed.
+		{entry: "(no epic)", want: []string{"0/2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.entry, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			line := s.bodyLine(tt.entry)
+			for _, want := range tt.want {
+				if !strings.Contains(line, want) {
+					t.Errorf("row %q does not contain %q\nscreen:\n%s", line, want, s.screen())
+				}
+			}
+		})
+	}
+}
+
+func TestDrillingInListsDirectChildrenWithClosedIssuesHidden(t *testing.T) {
+	tests := []struct {
+		name   string
+		keys   string
+		header string
+		want   []string
+	}{
+		// seed-a.3 is Closed and hidden; seed-a.4 is Closed but stays, as its
+		// Child seed-a.4.1 is not Closed.
+		{name: "a Top-level Epic", keys: "l", header: "/seed-a", want: []string{"seed-a.1", "seed-a.2 ›", "seed-a.4 ›"}},
+		{name: "an Epic inside an Epic", keys: "ljl", header: "/seed-a/seed-a.2", want: []string{"seed-a.2.1", "seed-a.2.2"}},
+		{name: "a Closed Issue with a Child that is not Closed", keys: "lGl", header: "/seed-a/seed-a.4", want: []string{"seed-a.4.1"}},
+		{name: "(no epic)", keys: "jl", header: "/(no epic)", want: []string{"seed-c", "seed-d"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,8 +215,11 @@ func TestMovingTheEpicsSelectionUpdatesTheIssuesPane(t *testing.T) {
 
 			s.press(tt.keys)
 
-			if got := s.outline(); got != tt.want {
-				t.Errorf("after %q the Issues pane outline is:\n%s\nwant:\n%s\nscreen:\n%s", tt.keys, got, tt.want, s.screen())
+			if got := s.listed(); !slices.Equal(got, tt.want) {
+				t.Errorf("after %q the listing is %q, want %q\nscreen:\n%s", tt.keys, got, tt.want, s.screen())
+			}
+			if got := s.header(); got != tt.header {
+				t.Errorf("after %q the header is %q, want %q", tt.keys, got, tt.header)
 			}
 		})
 	}
@@ -232,18 +228,20 @@ func TestMovingTheEpicsSelectionUpdatesTheIssuesPane(t *testing.T) {
 func TestEachIssueRowShowsItsPriorityAndAssignee(t *testing.T) {
 	tests := []struct {
 		id   string
+		keys string
 		want []string
 	}{
-		{id: "seed-a.1", want: []string{"Collapse address and payment steps", "P2", bdtest.MeName}},
-		{id: "seed-a.2.1", want: []string{"Add card provider", "P2", "go-backend-engineer"}},
+		{id: "seed-a.1", keys: "l", want: []string{"Collapse address and payment steps", "P2", bdtest.MeName}},
+		{id: "seed-a.2.1", keys: "ljl", want: []string{"Add card provider", "P2", "go-backend-engineer"}},
 		// seed-a.2.2 has no Assignee.
-		{id: "seed-a.2.2", want: []string{"Add wallet provider", "P2", "unassigned"}},
+		{id: "seed-a.2.2", keys: "ljl", want: []string{"Add wallet provider", "P2", "unassigned"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.id, func(t *testing.T) {
 			s := launch(t, bdtest.SeededReplay(t))
+			s.press(tt.keys)
 
-			line := s.paneLine("Issues", tt.id+" ")
+			line := s.bodyLine(tt.id + " ")
 			for _, want := range tt.want {
 				if !strings.Contains(line, want) {
 					t.Errorf("row %q does not contain %q\nscreen:\n%s", line, want, s.screen())
@@ -254,34 +252,39 @@ func TestEachIssueRowShowsItsPriorityAndAssignee(t *testing.T) {
 }
 
 func TestEachStatusHasADistinctSymbolAndColour(t *testing.T) {
-	s := launch(t, bdtest.SeededReplay(t))
-
-	// In seed-a's tree, seed-a.2.1 is in_progress, seed-a.2.2 open and
-	// seed-a.4 Closed (shown above its Child that is not Closed). None of them
-	// is the selected row, whose styling would differ.
+	// seed-a.1 is in_progress, seed-a.4 Closed (listed for its Child that is
+	// not Closed) and seed-a.2.2 open. None of them is under the cursor, whose
+	// styling would differ.
+	marks := []struct{ keys, id string }{
+		{keys: "lj", id: "seed-a.1"},
+		{keys: "lj", id: "seed-a.4"},
+		{keys: "ljl", id: "seed-a.2.2"},
+	}
 	symbols, colours := map[string]string{}, map[string]string{}
-	for _, id := range []string{"seed-a.2.1", "seed-a.2.2", "seed-a.4"} {
-		symbol, colour := s.statusMark(id)
+	for _, m := range marks {
+		s := launch(t, bdtest.SeededReplay(t))
+		s.press(m.keys)
+		symbol, colour := s.statusMark(m.id)
 		if symbol == "" {
-			t.Fatalf("row %s has no status symbol\nscreen:\n%s", id, s.screen())
+			t.Fatalf("row %s has no status symbol\nscreen:\n%s", m.id, s.screen())
 		}
 		if other, ok := symbols[symbol]; ok {
-			t.Errorf("%s and %s share the status symbol %q", other, id, symbol)
+			t.Errorf("%s and %s share the status symbol %q", other, m.id, symbol)
 		}
 		if other, ok := colours[colour]; ok {
-			t.Errorf("%s and %s share the status colour %q", other, id, colour)
+			t.Errorf("%s and %s share the status colour %q", other, m.id, colour)
 		}
-		symbols[symbol], colours[colour] = id, id
+		symbols[symbol], colours[colour] = m.id, m.id
 	}
 }
 
-// statusMark returns the status symbol drawn before id in the Issues pane and
+// statusMark returns the status symbol drawn before id in the listing and
 // the terminal escape sequence that styles it: the text between the last
 // escape sequence's introducer before the symbol and the symbol itself.
 // It reads the raw View content rather than screen(), which strips escape
 // sequences: a status's colour exists only in those sequences.
 func (s *session) statusMark(id string) (symbol, style string) {
-	plain := s.paneLine("Issues", id+" ")
+	plain := s.bodyLine(id + " ")
 	before := strings.TrimRight(plain[:strings.Index(plain, id)], " ")
 	r, _ := utf8.DecodeLastRuneInString(before)
 	if r == utf8.RuneError || r == ' ' || r == []rune(selectionMarker)[0] {
@@ -305,159 +308,38 @@ func (s *session) statusMark(id string) (symbol, style string) {
 	return symbol, ""
 }
 
-func TestHAndLMoveFocusBetweenPanesAndTheFocusedPaneIsMarked(t *testing.T) {
-	tests := []struct {
-		name    string
-		keys    string
-		focused string
-	}{
-		{name: "the Epics pane is focused at launch", keys: "", focused: "Epics"},
-		{name: "l focuses the Issues pane", keys: "l", focused: "Issues"},
-		{name: "h focuses the Epics pane again", keys: "lh", focused: "Epics"},
-		{name: "h stops at the Epics pane", keys: "h", focused: "Epics"},
-		{name: "a second l focuses the Detail pane", keys: "ll", focused: "Detail"},
-		{name: "h from the Detail pane focuses the Issues pane", keys: "llh", focused: "Issues"},
-		{name: "l stops at the Detail pane", keys: "lll", focused: "Detail"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := launch(t, bdtest.SeededReplay(t))
-
-			s.press(tt.keys)
-
-			for _, heading := range []string{"Epics", "Issues", "Detail"} {
-				_, focused, ok := s.pane(heading)
-				if !ok {
-					t.Fatalf("no %s pane on screen:\n%s", heading, s.screen())
-				}
-				if want := heading == tt.focused; focused != want {
-					t.Errorf("after %q the %s pane focused = %t, want %t\nscreen:\n%s", tt.keys, heading, focused, want, s.screen())
-				}
-			}
-		})
-	}
-}
-
-func TestJAndKMoveTheSelectionThroughTheIssuesPaneWhenItIsFocused(t *testing.T) {
-	tests := []struct {
-		name          string
-		keys          string
-		selectedIssue string
-		selectedEpic  string
-	}{
-		{name: "the first row is selected", keys: "l", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
-		{name: "j selects the next row, nested ones included", keys: "ljj", selectedIssue: "seed-a.2.1", selectedEpic: "Checkout redesign"},
-		{name: "j stops at the last row", keys: "ljjjjjjj", selectedIssue: "seed-a.4.1", selectedEpic: "Checkout redesign"},
-		{name: "k selects the previous row", keys: "ljjk", selectedIssue: "seed-a.2 ", selectedEpic: "Checkout redesign"},
-		{name: "k stops at the first row", keys: "lk", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
-		{name: "a new Epic selection starts at its first row", keys: "ljjhjkl", selectedIssue: "seed-a.1 ", selectedEpic: "Checkout redesign"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := launch(t, bdtest.SeededReplay(t))
-
-			s.press(tt.keys)
-
-			if line := s.paneLine("Issues", selectionMarker); !strings.Contains(line, tt.selectedIssue) {
-				t.Errorf("after %q the selected Issues row is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selectedIssue, s.screen())
-			}
-			if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, tt.selectedEpic) {
-				t.Errorf("after %q the selected Epics entry is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selectedEpic, s.screen())
-			}
-		})
-	}
-}
-
-func TestTheEpicsPaneListsEachTopLevelEpicWithItsStatusAndProgress(t *testing.T) {
-	s := launch(t, bdtest.SeededReplay(t))
-
-	// seed-a has seven descendants at every depth, of which seed-a.3 and
-	// seed-a.4 are Closed; seed-a.2.1 and seed-a.2.2 sit under the nested Epic.
-	line := s.paneLine("Epics", "Checkout redesign")
-	for _, want := range []string{"Checkout redesign", "open", "2/7"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("Epic line %q does not contain %q\nscreen:\n%s", line, want, s.screen())
-		}
-	}
-}
-
-func TestANoEpicEntryIsListedAfterTheEpicsWhenNoEpicIssuesExist(t *testing.T) {
-	s := launch(t, bdtest.SeededReplay(t))
-
-	// seed-c and seed-d are No-epic Issues, neither of them Closed.
-	screen := s.screen()
-	epic, noEpic := strings.Index(screen, "Checkout redesign"), strings.Index(screen, "(no epic)")
-	if noEpic < 0 || noEpic < epic {
-		t.Errorf("screen does not list \"(no epic)\" after the Epics:\n%s", screen)
-	}
-}
-
-func TestJAndKMoveTheSelectionThroughTheEpicsPane(t *testing.T) {
-	tests := []struct {
-		name     string
-		keys     string
-		selected string
-	}{
-		{name: "the first entry is selected at launch", keys: "", selected: "Checkout redesign"},
-		{name: "j selects the next entry", keys: "j", selected: "(no epic)"},
-		{name: "j stops at the last entry", keys: "jj", selected: "(no epic)"},
-		{name: "k selects the previous entry", keys: "jk", selected: "Checkout redesign"},
-		{name: "k stops at the first entry", keys: "k", selected: "Checkout redesign"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := launch(t, bdtest.SeededReplay(t))
-
-			s.press(tt.keys)
-
-			if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, tt.selected) {
-				t.Errorf("after %q the selected line is %q, want the one with %q\nscreen:\n%s", tt.keys, line, tt.selected, s.screen())
-			}
-		})
-	}
-}
-
-func TestJBeforeTheSnapshotLoadsLeavesTheFirstEntrySelected(t *testing.T) {
-	s, startup := start(t, bdtest.SeededReplay(t))
-
-	s.press("j")
-	s.run(startup)
-
-	if line := s.paneLine("Epics", selectionMarker); !strings.Contains(line, "Checkout redesign") {
-		t.Errorf("after j before loading the selected line is %q, want the one with %q\nscreen:\n%s", line, "Checkout redesign", s.screen())
-	}
-}
-
-func TestANestedEpicIsNotListedAsItsOwnEntry(t *testing.T) {
-	s := launch(t, bdtest.SeededReplay(t))
-
-	// seed-a.2 is an Epic, but a Child of seed-a, so it is not Top-level.
-	if line := s.paneLine("Epics", "Payment providers"); line != "" {
-		t.Errorf("nested Epic is listed: %q\nscreen:\n%s", line, s.screen())
-	}
-}
-
 // selectionMarker is how the screen marks the selected entry.
 const selectionMarker = "▸"
 
-func TestQAndCtrlCQuit(t *testing.T) {
-	tests := []struct {
+func TestQAndCtrlCQuitFromBothViews(t *testing.T) {
+	views := []struct {
+		name string
+		// open shows the view from launch.
+		open func(s *session)
+	}{
+		{name: "a listing", open: func(s *session) { s.press("l") }},
+		{name: "a detail page", open: func(s *session) { s.press("l"); s.pressKey(enter) }},
+	}
+	keys := []struct {
 		name string
 		key  tea.KeyPressMsg
 	}{
 		{name: "q", key: tea.KeyPressMsg{Code: 'q', Text: "q"}},
 		{name: "ctrl+c", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := launch(t, bdtest.SeededReplay(t))
+	for _, v := range views {
+		for _, k := range keys {
+			t.Run(k.name+" from "+v.name, func(t *testing.T) {
+				s := launch(t, bdtest.SeededReplay(t))
+				v.open(s)
 
-			s.pressKey(tt.key)
+				s.pressKey(k.key)
 
-			if !s.quit {
-				t.Errorf("lazybd did not quit on %s", tt.name)
-			}
-		})
+				if !s.quit {
+					t.Errorf("lazybd did not quit on %s from %s:\n%s", k.name, v.name, s.screen())
+				}
+			})
+		}
 	}
 }
 
@@ -499,7 +381,7 @@ func TestAnEpicWhoseDescendantsAreAllClosedIsNotListed(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
 	// seed-b and both its Children are Closed.
-	if line := s.paneLine("Epics", "Onboarding tour"); line != "" {
+	if line := s.bodyLine("Onboarding tour"); line != "" {
 		t.Errorf("all-Closed Epic is listed: %q\nscreen:\n%s", line, s.screen())
 	}
 }
@@ -545,8 +427,8 @@ func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
 					t.Errorf("screen also says %q:\n%s", other.says[0], s.screen())
 				}
 			}
-			if s.line("Epics") != "" {
-				t.Errorf("screen shows the Epics pane:\n%s", s.screen())
+			if s.header() == "/" {
+				t.Errorf("screen shows the top-level listing:\n%s", s.screen())
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,38 +17,39 @@ import (
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
-// Model is the lazybd application.
+// Model is the lazybd application. It shows one view at a time, filling the
+// window: a listing, or the detail page of one Issue.
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
 
 	snapshot beads.Snapshot
 	err      error
-	focus    focus
-	// selectedEpic is the index of the selected Epics pane entry.
-	selectedEpic int
-	// selectedIssue is the index of the selected Issues pane row.
-	selectedIssue int
+	// path holds the listings above the current one, the top level first,
+	// each with the entry drilled into from it and where it was left.
+	path []level
+	// cursor is the index of the current listing's row under the cursor, and
+	// offset the index of its first row shown.
+	cursor, offset int
 	// pendingG is set by a g press, so that a second g completes gg.
 	pendingG bool
 	// width and height are the terminal's size in columns and rows.
 	width, height int
-	// overlay is the view open on top of the panes, or nil when none is.
+	// overlay is the view open on top, or nil when none is.
 	overlay overlay
-	// detail is what the detail pane shows.
+	// detail is the detail page, shown instead of the listing while open.
 	detail detailState
-	// markdown renders markdown at the detail pane's current width.
+	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
 }
 
-// focus is the pane that j and k act on.
-type focus int
-
-const (
-	epicsPane focus = iota
-	issuesPane
-	detailPane
-)
+// level is a listing above the current one.
+type level struct {
+	// entry is the row that was drilled into.
+	entry tree.Entry
+	// cursor and offset are the listing's, as it was left.
+	cursor, offset int
+}
 
 // New returns the application reading beads through runner. ctx bounds every
 // bd call the application makes.
@@ -80,120 +82,162 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m = m.layoutDetail()
+		m = m.moveTo(m.cursor).layoutDetail()
 	case tea.KeyPressMsg:
-		// ctrl+c quits even from an overlay.
-		if m.overlay != nil && msg.String() != "ctrl+c" {
-			return m.updateOverlay(msg)
+		return m.keyPress(msg)
+	}
+	return m, nil
+}
+
+// keyPress handles a key press: the open overlay takes it, then q, ctrl+c
+// and ? act in both views, and any other key goes to the view shown.
+func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
+	key := msg.String()
+	// ctrl+c quits even from an overlay.
+	if m.overlay != nil && key != "ctrl+c" {
+		return m.updateOverlay(msg)
+	}
+	gg := m.pendingG && key == "g"
+	m.pendingG = key == "g" && !gg
+	switch key {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	case "?":
+		m.overlay = helpOverlay{}
+		return m, nil
+	}
+	if m.detailOpen() {
+		return m.detailKey(key, gg), nil
+	}
+	return m.listingKey(key, gg)
+}
+
+// listingKey handles a key press in a listing, given the key and whether it
+// completes gg.
+func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
+	switch key {
+	case "j":
+		m = m.moveTo(m.cursor + 1)
+	case "k":
+		m = m.moveTo(m.cursor - 1)
+	case "g":
+		if gg {
+			m = m.moveTo(0)
 		}
-		gg := m.pendingG && msg.String() == "g"
-		m.pendingG = msg.String() == "g" && !gg
-		if next, handled := m.detailKey(msg.String(), gg); handled {
-			return next, nil
-		}
-		switch msg.String() {
-		case "q", "ctrl+c":
-			return m, tea.Quit
-		case "h":
-			m.focus = max(m.focus-1, epicsPane)
-		case "l":
-			m.focus = min(m.focus+1, detailPane)
-		case "j":
-			m = m.move(+1)
-		case "k":
-			m = m.move(-1)
-		case "g":
-			if gg {
-				m = m.moveTo(0)
-			}
-		case "G":
-			m = m.moveTo(m.paneLength() - 1)
-		case "ctrl+d":
-			m = m.move(m.halfPage())
-		case "ctrl+u":
-			m = m.move(-m.halfPage())
-		case "?":
-			m.overlay = helpOverlay{}
+	case "G":
+		m = m.moveTo(len(m.listing()) - 1)
+	case "ctrl+d":
+		m = m.moveTo(m.cursor + m.halfPage())
+	case "ctrl+u":
+		m = m.moveTo(m.cursor - m.halfPage())
+	case "l":
+		m = m.drillIn()
+	case "h", "-":
+		m = m.goUp()
+	case "enter":
+		if entry, ok := m.entry(); ok && !entry.NoEpic {
+			return m.openDetail(entry.Issue.ID)
 		}
 	}
-	return m.followSelection()
+	return m, nil
 }
 
-// move moves the selection in the list pane by delta, staying within the
-// pane.
-func (m Model) move(delta int) Model {
-	_, selected := m.list()
-	return m.moveTo(*selected + delta)
-}
-
-// moveTo selects the entry at index in the list pane, or the nearest end when
-// index is outside it. A new Epics pane selection starts the Issues pane at
-// its first row.
+// moveTo puts the cursor on the row at index, or on the nearest end when
+// index is outside the listing, and scrolls the listing just enough to show
+// that row.
 func (m Model) moveTo(index int) Model {
-	epic := m.selectedEpic
-	ids, selected := m.list()
-	// The outer max keeps the selection on the first entry while the pane is
+	n := len(m.listing())
+	// The outer max keeps the cursor on the first row while the listing is
 	// empty, as it is before the snapshot loads.
-	*selected = max(min(index, len(ids)-1), 0)
-	if m.selectedEpic != epic {
-		m.selectedIssue = 0
-	}
+	m.cursor = max(min(index, n-1), 0)
+	rows := m.rows()
+	m.offset = min(m.offset, m.cursor)
+	m.offset = max(m.offset, m.cursor-rows+1)
+	m.offset = max(min(m.offset, n-rows), 0)
 	return m
 }
 
-// list returns the list pane the selection is in, which is the Epics pane
-// while it is focused and the Issues pane otherwise: for each of its entries
-// the id of the Issue whose detail it shows, "" for "(no epic)", and a
-// pointer to its selected index.
-func (m *Model) list() (ids []string, selected *int) {
-	if m.focus == epicsPane {
-		for _, entry := range m.epics() {
-			ids = append(ids, entry.Epic.ID)
-		}
-		return ids, &m.selectedEpic
+// drillIn replaces the listing with the children of the row under the
+// cursor, when it has any.
+func (m Model) drillIn() Model {
+	entry, ok := m.entry()
+	if !ok || !entry.HasChildren {
+		return m
 	}
-	for _, row := range m.issues() {
-		ids = append(ids, row.Issue.ID)
-	}
-	return ids, &m.selectedIssue
+	// Clip makes append copy the path, so models sharing it are unaffected.
+	m.path = append(slices.Clip(m.path), level{entry: entry, cursor: m.cursor, offset: m.offset})
+	m.cursor, m.offset = 0, 0
+	return m
 }
 
-// paneLength returns the number of entries in the list pane.
-func (m Model) paneLength() int {
-	ids, _ := m.list()
-	return len(ids)
+// goUp returns to the listing above, as it was left, when there is one.
+func (m Model) goUp() Model {
+	if len(m.path) == 0 {
+		return m
+	}
+	up := m.path[len(m.path)-1]
+	m.path = m.path[:len(m.path)-1]
+	m.cursor, m.offset = up.cursor, up.offset
+	return m
 }
 
-// paneRows returns how many rows a pane shows below its heading: the
-// terminal's height less the pane's top border, heading and bottom border.
-// Until the terminal reports its size, that is the height of a terminal
-// defaultHeight rows tall. It is at least one row.
-func (m Model) paneRows() int {
+// listing returns the current listing's rows.
+func (m Model) listing() []tree.Entry {
+	if len(m.path) == 0 {
+		return tree.Top(m.snapshot)
+	}
+	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry)
+}
+
+// entry returns the row under the cursor, and false when the listing is
+// empty.
+func (m Model) entry() (tree.Entry, bool) {
+	rows := m.listing()
+	if m.cursor >= len(rows) {
+		return tree.Entry{}, false
+	}
+	return rows[m.cursor], true
+}
+
+// rows returns how many rows a view shows below its header. Until the
+// terminal reports its size, that is for a terminal defaultHeight rows tall.
+// It is at least one row.
+func (m Model) rows() int {
 	height := m.height
 	if height == 0 {
 		height = defaultHeight
 	}
-	return max(height-3, 1)
+	return max(height-1, 1)
 }
 
-// halfPage returns half the rows a pane shows, and at least one.
+// halfPage returns half the rows a view shows, and at least one.
 func (m Model) halfPage() int {
-	return max(m.paneRows()/2, 1)
+	return max(m.rows()/2, 1)
 }
 
-// epics returns the Epics pane's entries.
-func (m Model) epics() []tree.EpicEntry {
-	return tree.Epics(m.snapshot)
-}
-
-// issues returns the Issues pane's rows for the selected Epics pane entry.
-func (m Model) issues() []tree.Row {
-	epics := m.epics()
-	if m.selectedEpic >= len(epics) {
-		return nil
+// header returns the path from the top level to the current listing, as
+// /seed-a/seed-a.2, followed by the open detail page's Issue.
+func (m Model) header() string {
+	var names []string
+	for _, up := range m.path {
+		names = append(names, entryName(up.entry))
 	}
-	return tree.Issues(m.snapshot, epics[m.selectedEpic])
+	if m.detailOpen() {
+		names = append(names, m.detail.id)
+	}
+	return "/" + strings.Join(names, "/")
 }
+
+// entryName returns how a path names entry.
+func entryName(entry tree.Entry) string {
+	if entry.NoEpic {
+		return noEpicName
+	}
+	return entry.Issue.ID
+}
+
+// noEpicName is how the No-epic Issues entry is shown.
+const noEpicName = "(no epic)"
 
 // View renders the screen.
 func (m Model) View() tea.View {
@@ -211,35 +255,43 @@ func (m Model) View() tea.View {
 	case m.err != nil:
 		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
 	}
-	epics := m.epics()
-	epicLines := make([]string, 0, len(epics))
-	for i, entry := range epics {
-		marker, style := rowMarker(i == m.selectedEpic)
-		epicLines = append(epicLines, style.Render(marker+epicLine(entry)))
+	lines := m.detailView()
+	if !m.detailOpen() {
+		lines = m.listingView()
 	}
-
-	rows := m.issues()
-	issueLines := make([]string, 0, len(rows))
-	for i, row := range rows {
-		marker, style := rowMarker(i == m.selectedIssue)
-		issueLines = append(issueLines, style.Render(marker)+issueLine(row, style))
-	}
-
-	// The panes are as tall as the longest one, so their borders line up: a
-	// heading line, the rows, and the top and bottom borders.
-	height := 1 + max(len(epicLines), len(issueLines), m.detailShown()) + 2
-	if m.detail.zoomed {
-		return tea.NewView(m.detailView(m.paneRows()+3) + "\n")
-	}
-	return tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top,
-		pane("Epics", epicLines, height, m.focus == epicsPane),
-		pane("Issues", issueLines, height, m.focus == issuesPane),
-		m.detailView(height),
-	) + "\n")
+	// No newline ends the last line: it would add a line below the rows the
+	// view fills and scroll the header off a full terminal.
+	return tea.NewView(strings.Join(append([]string{headingStyle.Render(m.header())}, lines...), "\n"))
 }
 
-// rowMarker returns the marker that starts a pane row and the style the row is
-// drawn in: the selected row is marked and highlighted.
+// listingView renders the current listing's rows that fit below the header.
+// Top-level rows show their progress, and a row with children is marked.
+func (m Model) listingView() []string {
+	rows := m.listing()
+	top := len(m.path) == 0
+	var lines []string
+	for i := m.offset; i < min(len(rows), m.offset+m.rows()); i++ {
+		entry := rows[i]
+		marker, style := rowMarker(i == m.cursor)
+		line := style.Render(marker)
+		if entry.NoEpic {
+			line += style.Render(noEpicName)
+		} else {
+			line += issueLine(entry.Issue, style)
+		}
+		if top {
+			line += style.Render(fmt.Sprintf("  %d/%d", entry.Closed, entry.Total))
+		}
+		if entry.HasChildren {
+			line += style.Render("  ›")
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// rowMarker returns the marker that starts a listing row and the style the
+// row is drawn in: the row under the cursor is marked and highlighted.
 func rowMarker(selected bool) (marker string, style lipgloss.Style) {
 	if selected {
 		return "▸ ", selectedStyle
@@ -247,29 +299,17 @@ func rowMarker(selected bool) (marker string, style lipgloss.Style) {
 	return "  ", lipgloss.NewStyle()
 }
 
-// pane renders a bordered pane: heading above lines, height lines tall
-// including its borders. The focused pane has a heavy border.
-func pane(heading string, lines []string, height int, focused bool) string {
-	style := paneStyle
-	if focused {
-		style = focusedPaneStyle
-	}
-	content := headingStyle.Render(heading) + "\n" + strings.Join(lines, "\n")
-	return style.Height(height).Render(content)
-}
-
-// errorScreen renders a screen shown instead of the panes when lazybd cannot
+// errorScreen renders a screen shown instead of a listing when lazybd cannot
 // show anything: what went wrong, how to fix it, bd's error and how to quit.
 func errorScreen(problem, fix string, err error) string {
 	return fmt.Sprintf("%s\n\n%s\n\n%v\n\nq quit\n", headingStyle.Render(problem), fix, err)
 }
 
 var (
-	headingStyle     = lipgloss.NewStyle().Bold(true)
-	selectedStyle    = lipgloss.NewStyle().Bold(true).Reverse(true)
-	unassignedStyle  = lipgloss.NewStyle().Faint(true).Italic(true)
-	paneStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
-	focusedPaneStyle = lipgloss.NewStyle().Border(lipgloss.ThickBorder()).Padding(0, 1)
+	headingStyle    = lipgloss.NewStyle().Bold(true)
+	selectedStyle   = lipgloss.NewStyle().Bold(true).Reverse(true)
+	unassignedStyle = lipgloss.NewStyle().Faint(true).Italic(true)
+	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 )
 
 // statusColours gives each of beads' built-in statuses its own colour, from
@@ -285,16 +325,14 @@ var statusColours = map[string]string{
 	"hooked":      "13", // bright magenta
 }
 
-// issueLine renders one Issues pane row, indented by its depth: status
-// symbol, id, title, priority and Assignee, with every part styled from base.
-func issueLine(row tree.Row, base lipgloss.Style) string {
-	issue := row.Issue
+// issueLine renders one Issue's listing row: status symbol, id, title,
+// priority and Assignee, with every part styled from base.
+func issueLine(issue beads.Issue, base lipgloss.Style) string {
 	symbol := issue.StatusIcon
 	if symbol == "" {
 		symbol = "?"
 	}
-	return base.Render(strings.Repeat("  ", row.Depth)) +
-		statusStyle(issue.Status, base).Render(symbol) +
+	return statusStyle(issue.Status, base).Render(symbol) +
 		base.Render(fmt.Sprintf(" %s  %s  P%d  ", issue.ID, issue.Title, issue.Priority)) +
 		assigneeText(issue.Assignee, base)
 }
@@ -315,13 +353,4 @@ func assigneeText(assignee string, base lipgloss.Style) string {
 		return base.Inherit(unassignedStyle).Render("unassigned")
 	}
 	return base.Render(assignee)
-}
-
-// epicLine renders one Epics pane entry: title, status and how many of its
-// descendants are Closed out of the total.
-func epicLine(entry tree.EpicEntry) string {
-	if entry.NoEpic {
-		return fmt.Sprintf("(no epic)  %d/%d", entry.Closed, entry.Total)
-	}
-	return fmt.Sprintf("%s  %s  %d/%d", entry.Epic.Title, entry.Epic.Status, entry.Closed, entry.Total)
 }

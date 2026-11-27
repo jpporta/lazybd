@@ -13,11 +13,11 @@ import (
 	"github.com/jpporta/lazybd/internal/beads"
 )
 
-// detailState is what the detail pane shows: the detail of one Issue, laid
-// out as lines, and how far it is scrolled.
+// detailState is the detail page: the detail of one Issue, laid out as
+// lines, and how far it is scrolled.
 type detailState struct {
-	// id is the Issue whose detail is shown or being loaded, or "" when the
-	// selection is not an Issue.
+	// id is the Issue whose detail is shown or being loaded, or "" while no
+	// detail page is open.
 	id     string
 	loaded bool
 	issue  beads.Detail
@@ -25,8 +25,6 @@ type detailState struct {
 	// lines is the laid-out detail; offset is the first line shown.
 	lines  []string
 	offset int
-	// zoomed reports whether the detail pane fills the screen.
-	zoomed bool
 }
 
 // detailLoaded carries the result of loading one Issue's detail.
@@ -40,15 +38,18 @@ type detailLoaded struct {
 // defaultWidth by defaultHeight.
 const defaultWidth, defaultHeight = 80, 24
 
-// detailWidth is how wide the detail pane's content is beside the other two
-// panes.
-const detailWidth = 60
+// openDetail opens the detail page of the Issue with id and reads its
+// detail.
+func (m Model) openDetail(id string) (Model, tea.Cmd) {
+	m.detail = detailState{id: id}
+	return m.layoutDetail(), func() tea.Msg {
+		d, err := m.gateway.LoadDetail(m.ctx, id)
+		return detailLoaded{id: id, detail: d, err: err}
+	}
+}
 
-// paneChrome is how many columns a pane's border and padding take.
-const paneChrome = 4
-
-// showDetail shows a loaded detail, unless the selection has moved on to
-// another Issue since it was requested.
+// showDetail shows a loaded detail, unless its page has been left since it
+// was requested.
 func (m Model) showDetail(msg detailLoaded) Model {
 	if msg.id != m.detail.id {
 		return m
@@ -57,87 +58,51 @@ func (m Model) showDetail(msg detailLoaded) Model {
 	return m.layoutDetail()
 }
 
-// detailKey handles the keys that belong to the detail pane, given the key
-// pressed and whether it completes gg. Enter zooms the pane and Esc or q
-// leaves the zoom. While the pane is focused or zoomed, j and k scroll it by
-// a line, ctrl-d and ctrl-u by half a page, and gg and G go to its top and
-// bottom. A zoomed pane takes every key but ? and ctrl+c, so that no key acts
-// on the panes it hides. handled is false for every key the detail pane does
-// not take in its current state.
-func (m Model) detailKey(key string, gg bool) (next Model, handled bool) {
-	if key == "enter" && !m.detail.zoomed {
-		m.detail.zoomed = true
-		return m.layoutDetail(), true
-	}
-	if (key == "esc" || key == "q") && m.detail.zoomed {
-		m.detail.zoomed = false
-		return m.layoutDetail(), true
-	}
-	if !m.detail.zoomed && m.focus != detailPane {
-		return m, false
-	}
-	switch {
-	case key == "j":
-		return m.scrollDetail(m.detail.offset + 1), true
-	case key == "k":
-		return m.scrollDetail(m.detail.offset - 1), true
-	case key == "ctrl+d":
-		return m.scrollDetail(m.detail.offset + m.halfPage()), true
-	case key == "ctrl+u":
-		return m.scrollDetail(m.detail.offset - m.halfPage()), true
-	case key == "g" && gg:
-		return m.scrollDetail(0), true
-	case key == "G":
-		return m.scrollDetail(len(m.detail.lines)), true
-	}
-	return m, m.detail.zoomed && key != "?" && key != "ctrl+c"
+// detailOpen reports whether the detail page is shown rather than a listing.
+func (m Model) detailOpen() bool {
+	return m.detail.id != ""
 }
 
-// scrollDetail makes offset the detail's first line shown, or the nearest
-// offset that keeps the pane within the detail.
-func (m Model) scrollDetail(offset int) Model {
-	m.detail.offset = max(min(offset, len(m.detail.lines)-m.paneRows()), 0)
+// detailKey handles a key press on the detail page, given the key and
+// whether it completes gg: j and k scroll by a line, ctrl-d and ctrl-u by
+// half a page, gg and G go to the top and bottom, and - returns to the
+// listing. Every other key does nothing.
+func (m Model) detailKey(key string, gg bool) Model {
+	switch {
+	case key == "-":
+		m.detail = detailState{}
+	case key == "j":
+		m = m.scrollDetail(m.detail.offset + 1)
+	case key == "k":
+		m = m.scrollDetail(m.detail.offset - 1)
+	case key == "ctrl+d":
+		m = m.scrollDetail(m.detail.offset + m.halfPage())
+	case key == "ctrl+u":
+		m = m.scrollDetail(m.detail.offset - m.halfPage())
+	case key == "g" && gg:
+		m = m.scrollDetail(0)
+	case key == "G":
+		m = m.scrollDetail(len(m.detail.lines))
+	}
 	return m
 }
 
-// followSelection loads the detail of the selected Issue when it is not the
-// one the detail pane already shows: the selected Epic while the Epics pane
-// is focused, otherwise the selected Issues pane row.
-func (m Model) followSelection() (Model, tea.Cmd) {
-	id := m.selectedID()
-	if id == m.detail.id {
-		return m, nil
-	}
-	m.detail = detailState{id: id, zoomed: m.detail.zoomed}
-	if id == "" {
-		return m, nil
-	}
-	return m, func() tea.Msg {
-		d, err := m.gateway.LoadDetail(m.ctx, id)
-		return detailLoaded{id: id, detail: d, err: err}
-	}
+// scrollDetail makes offset the detail's first line shown, or the nearest
+// offset that keeps the page within the detail.
+func (m Model) scrollDetail(offset int) Model {
+	m.detail.offset = max(min(offset, len(m.detail.lines)-m.rows()), 0)
+	return m
 }
 
-// selectedID returns the id of the Issue whose detail the selection calls
-// for, or "" when it calls for none, as on the "(no epic)" entry.
-func (m Model) selectedID() string {
-	ids, selected := m.list()
-	if *selected >= len(ids) {
-		return ""
-	}
-	return ids[*selected]
-}
-
-// layoutDetail lays the detail out at the width the pane has now, keeping the
-// scroll offset within the new lines.
+// layoutDetail lays the open detail page out at the terminal's width,
+// keeping the scroll offset within the new lines.
 func (m Model) layoutDetail() Model {
-	width := detailWidth
-	if m.detail.zoomed {
-		width = m.width
-		if width == 0 {
-			width = defaultWidth
-		}
-		width -= paneChrome
+	if !m.detailOpen() {
+		return m
+	}
+	width := m.width
+	if width == 0 {
+		width = defaultWidth
 	}
 	if m.markdown.term == nil || m.markdown.width != width {
 		m.markdown = newMarkdownRenderer(width)
@@ -155,16 +120,10 @@ func (m Model) layoutDetail() Model {
 	return m.scrollDetail(d.offset)
 }
 
-// detailShown returns how many lines of the detail the pane shows.
-func (m Model) detailShown() int {
-	return min(len(m.detail.lines)-m.detail.offset, m.paneRows())
-}
-
-// detailView renders the detail pane, height lines tall including its
-// borders.
-func (m Model) detailView(height int) string {
-	lines := m.detail.lines[m.detail.offset:][:m.detailShown()]
-	return pane("Detail", lines, height, m.detail.zoomed || m.focus == detailPane)
+// detailView returns the detail page's lines that fit below the header.
+func (m Model) detailView() []string {
+	lines := m.detail.lines[m.detail.offset:]
+	return lines[:min(len(lines), m.rows())]
 }
 
 // detailLines lays out d in width columns, rendering markdown with md: title,
@@ -242,7 +201,7 @@ func wrap(text string, width int) []string {
 }
 
 // markdownRenderer renders markdown in width columns. Building a Glamour
-// renderer is costly, so the detail pane keeps one per width rather than one
+// renderer is costly, so the detail page keeps one per width rather than one
 // per text it renders.
 type markdownRenderer struct {
 	width int

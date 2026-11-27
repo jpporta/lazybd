@@ -21,16 +21,17 @@ type keyGroup struct {
 // keyMap is every key binding lazybd has, as the help overlay lists them.
 var keyMap = []keyGroup{
 	{heading: "Navigation", bindings: []binding{
-		{"h", "focus the pane to the left"},
-		{"l", "focus the pane to the right"},
-		{"j", "move the selection down, or scroll the detail down"},
-		{"k", "move the selection up, or scroll the detail up"},
-		{"gg", "select the first entry, or go to the top of the detail"},
-		{"G", "select the last entry, or go to the bottom of the detail"},
+		{"j", "move the cursor down, or scroll the detail page down"},
+		{"k", "move the cursor up, or scroll the detail page up"},
+		{"gg", "move to the first row, or the top of the detail page"},
+		{"G", "move to the last row, or the bottom of the detail page"},
 		{"ctrl-d", "move down half a page"},
 		{"ctrl-u", "move up half a page"},
-		{"Enter", "zoom the detail pane to the full screen"},
-		{"Esc", "close what is open on top, or go back"},
+		{"l", "drill into the row under the cursor"},
+		{"h", "go up one level"},
+		{"-", "go up one level, or back from the detail page"},
+		{"Enter", "open the detail page of the row under the cursor"},
+		{"Esc", "close what is open on top"},
 	}},
 	{heading: "Actions", bindings: []binding{
 		{"a", "assign to Me, or unassign when assigned to Me"},
@@ -40,7 +41,7 @@ var keyMap = []keyGroup{
 		{"d", "close, or reopen a Closed Issue"},
 	}},
 	{heading: "Filters", bindings: []binding{
-		{"/", "filter the focused pane by id and title"},
+		{"/", "filter the listing by id and title"},
 		{"R", "show only Ready Issues"},
 		{"m", "show only Issues assigned to Me"},
 		{"f", "show only one status"},
@@ -78,5 +79,5 @@ func (helpOverlay) view() string {
 		}
 	}
 	lines = append(lines, "", "Esc or ? closes help")
-	return paneStyle.Render(headingStyle.Render("Help")+"\n"+strings.Join(lines, "\n")) + "\n"
+	return boxStyle.Render(headingStyle.Render("Help")+"\n"+strings.Join(lines, "\n")) + "\n"
 }

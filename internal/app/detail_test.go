@@ -13,62 +13,27 @@ import (
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
-// detail returns the Detail pane's content lines joined into one text, failing
-// the test when there is no Detail pane on screen.
-func (s *session) detail() string {
-	s.t.Helper()
-	lines, _, ok := s.pane("Detail")
-	if !ok {
-		s.t.Fatalf("no Detail pane on screen:\n%s", s.screen())
-	}
-	return strings.Join(lines, "\n")
+// Keys that put the cursor, from launch, on each Issue the detail tests open.
+const (
+	// atSeedA is seed-a, under the cursor at launch.
+	atSeedA   = ""
+	atSeedA1  = "l"
+	atSeedA21 = "ljl"
+	// atSeedA22 is seed-a.2.2, the second row inside the nested Epic seed-a.2.
+	atSeedA22 = "ljlj"
+	atSeedC   = "jl"
+	atSeedD   = "jlj"
+)
+
+// open moves the cursor with keys and opens the detail page with Enter.
+func (s *session) open(keys string) {
+	s.press(keys)
+	s.pressKey(enter)
 }
 
-// detailLine returns the Detail pane's line containing text, or "" when there
-// is none.
-func (s *session) detailLine(text string) string {
-	return s.paneLine("Detail", text)
-}
-
-func TestTheDetailPaneShowsTheSelectedIssuesTitleIDStatusAndAssigneeAtTheTop(t *testing.T) {
-	tests := []struct {
-		name string
-		// keys select the Issue from launch.
-		keys     string
-		title    string
-		id       string
-		status   string
-		assignee string
-	}{
-		{
-			name: "an Issue assigned to Me", keys: "l",
-			title: "Collapse address and payment steps", id: "seed-a.1", status: "in_progress", assignee: bdtest.MeName,
-		},
-		{
-			name: "an unassigned Issue", keys: "ljjj",
-			title: "Add wallet provider", id: "seed-a.2.2", status: "open", assignee: "unassigned",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := launch(t, bdtest.SeededReplay(t))
-
-			s.press(tt.keys)
-
-			lines, _, ok := s.pane("Detail")
-			if !ok || len(lines) < 2 {
-				t.Fatalf("no Detail pane with a title and an id line on screen:\n%s", s.screen())
-			}
-			if !strings.Contains(lines[0], tt.title) {
-				t.Errorf("first Detail line = %q, want the title %q\nscreen:\n%s", lines[0], tt.title, s.screen())
-			}
-			for _, want := range []string{tt.id, tt.status, tt.assignee} {
-				if !strings.Contains(lines[1], want) {
-					t.Errorf("second Detail line = %q, want it to contain %q\nscreen:\n%s", lines[1], want, s.screen())
-				}
-			}
-		})
-	}
+// page returns the detail page's lines below the header joined into one text.
+func (s *session) page() string {
+	return strings.Join(s.body(), "\n")
 }
 
 // tallTerminal returns the size of a terminal tall enough to show the whole
@@ -77,30 +42,90 @@ func tallTerminal() (width, height int) {
 	return 200, 100
 }
 
-// Keys that select, from launch, each Issue the detail tests look at. At
-// launch the Epics pane is focused on seed-a; j selects "(no epic)", whose
-// Issues are seed-c then seed-d.
-const (
-	selectSeedC = "jl"
-	selectSeedD = "jlj"
-	// selectSeedA22 selects seed-a.2.2, the fourth row of seed-a's tree.
-	selectSeedA22 = "ljjj"
-)
+func TestEnterOpensTheDetailPageOfTheRowUnderTheCursor(t *testing.T) {
+	tests := []struct {
+		name string
+		// keys put the cursor on the Issue from launch.
+		keys     string
+		header   string
+		title    string
+		id       string
+		status   string
+		assignee string
+	}{
+		{
+			name: "a Top-level Epic", keys: atSeedA, header: "/seed-a",
+			title: "Checkout redesign", id: "seed-a", status: "open", assignee: "unassigned",
+		},
+		{
+			name: "an Issue assigned to Me", keys: atSeedA1, header: "/seed-a/seed-a.1",
+			title: "Collapse address and payment steps", id: "seed-a.1", status: "in_progress", assignee: bdtest.MeName,
+		},
+		{
+			name: "an unassigned Issue", keys: atSeedA22, header: "/seed-a/seed-a.2/seed-a.2.2",
+			title: "Add wallet provider", id: "seed-a.2.2", status: "open", assignee: "unassigned",
+		},
+		{
+			name: "a No-epic Issue", keys: atSeedC, header: "/(no epic)/seed-c",
+			title: "Totals overflow on narrow screens", id: "seed-c", status: "open", assignee: "Riley Reviewer",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+
+			s.open(tt.keys)
+
+			if got := s.header(); got != tt.header {
+				t.Errorf("header = %q, want %q", got, tt.header)
+			}
+			lines := s.body()
+			if len(lines) < 2 {
+				t.Fatalf("no detail page with a title and an id line on screen:\n%s", s.screen())
+			}
+			if !strings.Contains(lines[0], tt.title) {
+				t.Errorf("first line = %q, want the title %q\nscreen:\n%s", lines[0], tt.title, s.screen())
+			}
+			for _, want := range []string{tt.id, tt.status, tt.assignee} {
+				if !strings.Contains(lines[1], want) {
+					t.Errorf("second line = %q, want it to contain %q\nscreen:\n%s", lines[1], want, s.screen())
+				}
+			}
+		})
+	}
+}
+
+func TestEnterOnNoEpicDoesNothing(t *testing.T) {
+	replay := bdtest.SeededReplay(t)
+	s := launch(t, replay)
+	s.press("j")
+	before := s.screen()
+
+	s.pressKey(enter)
+
+	if got := s.screen(); got != before {
+		t.Errorf("Enter on (no epic) changed the screen to:\n%s\nwant:\n%s", got, before)
+	}
+	if reads := detailReads(replay); len(reads) != 0 {
+		t.Errorf("Enter on (no epic) read details %q", reads)
+	}
+}
 
 func TestTheDescriptionIsRenderedAsMarkdown(t *testing.T) {
-	// At launch the Epics pane is focused on seed-a, whose description has
-	// headings, a list and a code block.
 	s := launch(t, bdtest.SeededReplay(t))
 
-	detail := s.detail()
+	// seed-a's description has headings, a list and a code block.
+	s.open(atSeedA)
+
+	page := s.page()
 	for _, want := range []string{"• Fewer steps", "• Clearer errors", "make deploy-checkout"} {
-		if !strings.Contains(detail, want) {
-			t.Errorf("Detail pane does not show %q:\n%s", want, detail)
+		if !strings.Contains(page, want) {
+			t.Errorf("detail page does not show %q:\n%s", want, page)
 		}
 	}
 	for _, source := range []string{"- Fewer steps", "```"} {
-		if strings.Contains(detail, source) {
-			t.Errorf("Detail pane shows the markdown source %q:\n%s", source, detail)
+		if strings.Contains(page, source) {
+			t.Errorf("detail page shows the markdown source %q:\n%s", source, page)
 		}
 	}
 	// A heading differs from a paragraph only in its styling, which exists
@@ -138,10 +163,10 @@ func (s *session) rawLineIsBold(text string) bool {
 // parameters.
 var sgr = regexp.MustCompile(`\x1b\[([0-9;]*)m`)
 
-// section returns the trimmed lines of the Detail pane's section under
+// section returns the trimmed lines of the detail page's section under
 // heading, up to the next blank line, or nil when there is no such section.
 func (s *session) section(heading string) []string {
-	lines, _, _ := s.pane("Detail")
+	lines := s.body()
 	for i, l := range lines {
 		if strings.TrimSpace(l) != heading {
 			continue
@@ -165,15 +190,15 @@ func TestBlockingAndBlockedByIssuesAreListed(t *testing.T) {
 		heading string
 		want    string
 	}{
-		{name: "an Issue that blocks another", keys: selectSeedC, heading: "Blocks", want: "seed-d  Update screenshots in the README"},
-		{name: "an Issue blocked by another", keys: selectSeedD, heading: "Blocked by", want: "seed-c  Totals overflow on narrow screens"},
+		{name: "an Issue that blocks another", keys: atSeedC, heading: "Blocks", want: "seed-d  Update screenshots in the README"},
+		{name: "an Issue blocked by another", keys: atSeedD, heading: "Blocked by", want: "seed-c  Totals overflow on narrow screens"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := launch(t, bdtest.SeededReplay(t))
 			s.resize(tallTerminal())
 
-			s.press(tt.keys)
+			s.open(tt.keys)
 
 			body := s.section(tt.heading)
 			if len(body) != 1 || !strings.Contains(body[0], tt.want) {
@@ -186,7 +211,7 @@ func TestBlockingAndBlockedByIssuesAreListed(t *testing.T) {
 func TestCommentsAndNotesAreShown(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
-	s.press(selectSeedC)
+	s.open(atSeedC)
 
 	comments := strings.Join(s.section("Comments"), "\n")
 	for _, want := range []string{bdtest.MeName, "Reproduced on an iPhone SE."} {
@@ -202,12 +227,12 @@ func TestCommentsAndNotesAreShown(t *testing.T) {
 func TestCommentsAreShownInTheOrderTheyWereMade(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
-	s.press("ljj") // seed-a.2.1
+	s.open(atSeedA21)
 
-	detail := s.detail()
-	first, second := strings.Index(detail, "Started on the card provider adapter."), strings.Index(detail, "Adapter done; tests next.")
+	page := s.page()
+	first, second := strings.Index(page, "Started on the card provider adapter."), strings.Index(page, "Adapter done; tests next.")
 	if first < 0 || second < 0 || first > second {
-		t.Errorf("comments are not both shown, oldest first:\n%s", detail)
+		t.Errorf("comments are not both shown, oldest first:\n%s", page)
 	}
 }
 
@@ -215,7 +240,7 @@ func TestPriorityTypeLabelsExternalReferenceAndTimesAreShown(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(tallTerminal())
 
-	s.press(selectSeedC)
+	s.open(atSeedC)
 
 	// The recordings set every time to 2026-01-01T00:00:00Z.
 	for _, want := range [][]string{
@@ -226,8 +251,8 @@ func TestPriorityTypeLabelsExternalReferenceAndTimesAreShown(t *testing.T) {
 		{"Created", "2026-01-01 00:00"},
 		{"Updated", "2026-01-01 00:00"},
 	} {
-		if line := s.detailLine(want[0]); !strings.Contains(line, want[1]) {
-			t.Errorf("Detail line for %s = %q, want it to contain %q\nscreen:\n%s", want[0], line, want[1], s.screen())
+		if line := s.bodyLine(want[0]); !strings.Contains(line, want[1]) {
+			t.Errorf("line for %s = %q, want it to contain %q\nscreen:\n%s", want[0], line, want[1], s.screen())
 		}
 	}
 }
@@ -237,208 +262,234 @@ func TestASectionWithNoContentIsOmitted(t *testing.T) {
 
 	// seed-a.2.2 has no description, notes, comments, labels or external
 	// reference, and blocks nothing.
-	s.press(selectSeedA22)
+	s.open(atSeedA22)
 
 	if s.section("Blocked by") == nil {
 		t.Fatalf("seed-a.2.2's detail is not shown:\n%s", s.screen())
 	}
 	for _, heading := range []string{"Blocks", "Comments", "Notes"} {
 		if s.section(heading) != nil {
-			t.Errorf("Detail pane has an empty %s section:\n%s", heading, s.screen())
+			t.Errorf("detail page has an empty %s section:\n%s", heading, s.screen())
 		}
 	}
 	for _, label := range []string{"Labels", "External ref"} {
-		if line := s.detailLine(label); line != "" {
-			t.Errorf("Detail pane shows an empty %s line %q", label, line)
+		if line := s.bodyLine(label); line != "" {
+			t.Errorf("detail page shows an empty %s line %q", label, line)
 		}
 	}
 	// The id line is followed by the blank line before Blocked by, not by a
 	// blank description.
-	lines, _, _ := s.pane("Detail")
+	lines := s.body()
 	if len(lines) < 4 || strings.TrimSpace(lines[3]) != "Blocked by" {
-		t.Errorf("Detail pane does not go from its id line straight to Blocked by:\n%s", strings.Join(lines, "\n"))
+		t.Errorf("detail page does not go from its id line straight to Blocked by:\n%s", strings.Join(lines, "\n"))
 	}
 }
 
-func TestWithTheEpicsPaneFocusedTheSelectedEpicsDetailIsShown(t *testing.T) {
+func TestDashReturnsFromTheDetailPageToTheListingWithTheCursorUnchanged(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
+	s.press(atSeedD)
+	listing := s.screen()
 
-	if line := s.detailLine("seed-a "); line == "" {
-		t.Errorf("Detail pane does not show the selected Epic seed-a:\n%s", s.screen())
-	}
+	s.open("")
+	s.press("j-")
 
-	s.press("j") // "(no epic)"
-
-	if detail := strings.TrimSpace(s.detail()); detail != "" {
-		t.Errorf("Detail pane on \"(no epic)\" shows:\n%s", detail)
+	if got := s.screen(); got != listing {
+		t.Errorf("after - the screen is:\n%s\nwant the listing from before Enter:\n%s", got, listing)
 	}
 }
 
-func TestWithTheDetailPaneFocusedALongDescriptionScrolls(t *testing.T) {
+func TestKeysThatActOnAListingDoNothingOnTheDetailPage(t *testing.T) {
+	tests := []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{name: "h", key: tea.KeyPressMsg{Code: 'h', Text: "h"}},
+		{name: "l", key: tea.KeyPressMsg{Code: 'l', Text: "l"}},
+		{name: "Enter", key: enter},
+		{name: "Esc", key: esc},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			replay := bdtest.SeededReplay(t)
+			s := launch(t, replay)
+			s.open(atSeedC)
+			page := s.screen()
+
+			s.pressKey(tt.key)
+
+			if got := s.screen(); got != page {
+				t.Errorf("%s on the detail page changed the screen to:\n%s\nwant:\n%s", tt.name, got, page)
+			}
+			if reads := detailReads(replay); !slices.Equal(reads, []string{"seed-c"}) {
+				t.Errorf("detail reads = %q, want only seed-c's", reads)
+			}
+		})
+	}
+}
+
+func TestOnTheDetailPageJAndKScrollALongDescription(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
-	s.press(selectSeedD + "l")
+
+	s.open(atSeedD)
 
 	// seed-d's description ends far below the bottom of a 24-row terminal.
 	const title, end = "Update screenshots in the README", "Commit them in one change."
-	if s.detailLine(end) != "" || s.detailLine(title) == "" {
-		t.Fatalf("before scrolling, the Detail pane should show the title and not the end:\n%s", s.screen())
+	if s.bodyLine(end) != "" || s.bodyLine(title) == "" {
+		t.Fatalf("before scrolling, the detail page should show the title and not the end:\n%s", s.screen())
 	}
 
 	s.press(strings.Repeat("j", 80))
 
-	if s.detailLine(end) == "" || s.detailLine(title) != "" {
-		t.Errorf("after j, the Detail pane should show the end and not the title:\n%s", s.screen())
-	}
-	if line := s.paneLine("Issues", selectionMarker); !strings.Contains(line, "seed-d") {
-		t.Errorf("j in the Detail pane moved the Issues selection to %q", line)
+	if s.bodyLine(end) == "" || s.bodyLine(title) != "" {
+		t.Errorf("after j, the detail page should show the end and not the title:\n%s", s.screen())
 	}
 
 	s.press(strings.Repeat("k", 80))
 
-	if s.detailLine(title) == "" {
-		t.Errorf("after k, the Detail pane should show the title again:\n%s", s.screen())
+	if s.bodyLine(title) == "" {
+		t.Errorf("after k, the detail page should show the title again:\n%s", s.screen())
 	}
 }
 
-func TestEnterZoomsTheDetailPaneAndEscOrQReturnsToThreePanes(t *testing.T) {
-	for _, back := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'q', Text: "q"}} {
-		t.Run(back.String(), func(t *testing.T) {
+func TestOnTheDetailPageGgGAndCtrlDCtrlUScroll(t *testing.T) {
+	// A 24-row terminal shows 23 lines of the page below its header: half a
+	// page is 11 lines.
+	const halfPage = 11
+	const title, end = "Update screenshots in the README", "Commit them in one change."
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(80, 24)
+	s.open(atSeedD)
+	top := s.body()
+	if len(top) <= halfPage {
+		t.Fatalf("detail page shows %d lines, want more than half a page:\n%s", len(top), s.screen())
+	}
+
+	s.press("G")
+	if s.bodyLine(end) == "" || s.bodyLine(title) != "" {
+		t.Errorf("after G the detail page should show the end and not the title:\n%s", s.screen())
+	}
+
+	s.press("gg")
+	if got := s.body(); !slices.Equal(got, top) {
+		t.Errorf("after gg the detail page shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+	}
+
+	s.pressKey(ctrl('d'))
+	if got := s.body(); len(got) == 0 || got[0] != top[halfPage] {
+		t.Errorf("after ctrl-d the detail page should start with %q, half a page down:\n%s", top[halfPage], s.screen())
+	}
+
+	s.pressKey(ctrl('u'))
+	if got := s.body(); !slices.Equal(got, top) {
+		t.Errorf("after ctrl-u the detail page shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+	}
+
+	s.press("G")
+	s.pressKey(ctrl('d'))
+	if s.bodyLine(end) == "" {
+		t.Errorf("ctrl-d at the bottom moved the end out of view:\n%s", s.screen())
+	}
+}
+
+func TestAViewNeverRunsPastTheBottomOfTheTerminal(t *testing.T) {
+	// A screen taller than the terminal scrolls its header out of view.
+	tests := []struct {
+		name string
+		open func(s *session)
+	}{
+		{name: "a listing", open: func(s *session) { s.press("l") }},
+		{name: "a detail page", open: func(s *session) { s.open(atSeedD) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			s := launch(t, bdtest.SeededReplay(t))
-			s.press(selectSeedC)
+			s.resize(80, 3)
+			tt.open(s)
 
-			s.pressKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-
-			if _, _, ok := s.pane("Epics"); ok {
-				t.Errorf("zoomed screen still shows the Epics pane:\n%s", s.screen())
-			}
-			if s.detailLine("Totals overflow on narrow screens") == "" {
-				t.Errorf("zoomed screen does not show seed-c's detail:\n%s", s.screen())
-			}
-
-			s.pressKey(back)
-
-			if s.quit {
-				t.Fatalf("%s while zoomed quit lazybd", back)
-			}
-			for _, heading := range []string{"Epics", "Issues", "Detail"} {
-				if _, _, ok := s.pane(heading); !ok {
-					t.Errorf("after %s the %s pane is not shown:\n%s", back, heading, s.screen())
-				}
+			if lines := strings.Split(s.screen(), "\n"); len(lines) > 3 {
+				t.Errorf("the screen is %d lines tall in a 3-row terminal:\n%q", len(lines), s.screen())
 			}
 		})
 	}
 }
 
-func TestChangingSelectionIssuesOneDetailReadForTheNewlySelectedIssue(t *testing.T) {
+func TestTheDetailIsReadOnceWhenTheDetailPageOpens(t *testing.T) {
 	tests := []struct {
 		name string
+		// keys are pressed from launch; "\r" stands for Enter.
 		keys string
 		want []string
 	}{
-		{name: "launch reads the selected Epic", keys: "", want: []string{"seed-a"}},
-		{name: "(no epic) reads nothing", keys: "j", want: []string{"seed-a"}},
-		{name: "focusing the Issues pane reads its selected Issue", keys: "jl", want: []string{"seed-a", "seed-c"}},
-		{name: "moving the selection reads the new Issue", keys: "jlj", want: []string{"seed-a", "seed-c", "seed-d"}},
-		{name: "j on the last row reads nothing more", keys: "jljj", want: []string{"seed-a", "seed-c", "seed-d"}},
-		{name: "focusing the Detail pane reads nothing more", keys: "jljl", want: []string{"seed-a", "seed-c", "seed-d"}},
+		{name: "launch reads no detail", keys: "", want: nil},
+		{name: "moving the cursor and drilling in and out reads none", keys: "jljk-ljljG", want: nil},
+		{name: "Enter reads the Issue under the cursor", keys: "jl\r", want: []string{"seed-c"}},
+		{name: "Enter on an Epic reads it", keys: "\r", want: []string{"seed-a"}},
+		{name: "scrolling the detail page reads nothing more", keys: "jlj\rjjkG", want: []string{"seed-d"}},
+		{name: "each Enter reads the Issue it opens", keys: "jl\r-j\r", want: []string{"seed-c", "seed-d"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			replay := bdtest.SeededReplay(t)
 			s := launch(t, replay)
 
-			s.press(tt.keys)
+			for _, r := range tt.keys {
+				if r == '\r' {
+					s.pressKey(enter)
+				} else {
+					s.press(string(r))
+				}
+			}
 
-			if shown := detailReads(replay); !slices.Equal(shown, tt.want) {
-				t.Errorf("after %q detail reads = %q, want %q", tt.keys, shown, tt.want)
+			if got := detailReads(replay); !slices.Equal(got, tt.want) {
+				t.Errorf("after %q detail reads = %q, want %q", tt.keys, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestWhileZoomedPaneKeysDoNotActOnTheHiddenPanes(t *testing.T) {
-	// Each key starts from an Issues pane selection it would otherwise move,
-	// or from which it would otherwise move the focus.
-	tests := []struct {
-		name string
-		from string
-		keys []tea.KeyPressMsg
-	}{
-		{name: "h", from: selectSeedC, keys: keys("h")},
-		{name: "l", from: selectSeedC, keys: keys("l")},
-		{name: "G", from: selectSeedC, keys: keys("G")},
-		{name: "gg", from: selectSeedD, keys: keys("gg")},
-		{name: "ctrl-d", from: selectSeedC, keys: []tea.KeyPressMsg{ctrl('d')}},
-		{name: "ctrl-u", from: selectSeedD, keys: []tea.KeyPressMsg{ctrl('u')}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			replay := bdtest.SeededReplay(t)
-			s := launch(t, replay)
-			s.press(tt.from)
-			selected := s.paneLine("Issues", selectionMarker)
-			reads := detailReads(replay)
-			s.pressKey(enter)
-
-			for _, k := range tt.keys {
-				s.pressKey(k)
-			}
-
-			if _, _, ok := s.pane("Epics"); ok {
-				t.Errorf("%s left the zoom:\n%s", tt.name, s.screen())
-			}
-			if got := detailReads(replay); !slices.Equal(got, reads) {
-				t.Errorf("%s while zoomed read details %q, want none beyond %q", tt.name, got, reads)
-			}
-			s.pressKey(esc)
-			if _, focused, _ := s.pane("Issues"); !focused {
-				t.Errorf("%s while zoomed moved the focus off the Issues pane:\n%s", tt.name, s.screen())
-			}
-			if got := s.paneLine("Issues", selectionMarker); got != selected {
-				t.Errorf("%s while zoomed moved the Issues selection to %q, want %q", tt.name, got, selected)
-			}
-		})
-	}
-}
-
-// keys returns the key presses that type text, one per rune.
-func keys(text string) []tea.KeyPressMsg {
-	var presses []tea.KeyPressMsg
-	for _, r := range text {
-		presses = append(presses, tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	return presses
-}
-
-func TestHelpOpenedWhileZoomedClosesBackToTheZoom(t *testing.T) {
+func TestHelpOpenedOnTheDetailPageClosesBackToIt(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
-	s.press(selectSeedC)
-	s.pressKey(enter)
-	zoomed := s.screen()
+	s.open(atSeedC)
+	page := s.screen()
 
 	s.press("?")
 	if s.bindingLine("Enter") == "" {
-		t.Fatalf("? while zoomed did not open help:\n%s", s.screen())
+		t.Fatalf("? on the detail page did not open help:\n%s", s.screen())
 	}
 	s.pressKey(esc)
 
-	if got := s.screen(); got != zoomed {
-		t.Errorf("after Esc closed help the screen is:\n%s\nwant the zoomed detail:\n%s", got, zoomed)
+	if got := s.screen(); got != page {
+		t.Errorf("after Esc closed help the screen is:\n%s\nwant the detail page:\n%s", got, page)
 	}
 }
 
-func TestADetailThatArrivesAfterTheSelectionHasMovedOnIsDiscarded(t *testing.T) {
+func TestADetailThatArrivesAfterItsPageWasLeftIsDiscarded(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
-	s.press(selectSeedC)
+	s.press(atSeedC)
 
-	// bd is slow to answer for seed-d: its reply arrives only after the
-	// selection has gone back to seed-c and seed-c's detail is shown.
-	slow := s.pressHeld(tea.KeyPressMsg{Code: 'j', Text: "j"})
-	s.press("k")
+	// bd is slow to answer for seed-c: its reply arrives only after the user
+	// has gone back and opened seed-d.
+	slow := s.pressHeld(enter)
+	s.press("-j")
+	s.pressKey(enter)
 	s.run(slow)
 
-	if lines, _, _ := s.pane("Detail"); len(lines) == 0 || !strings.Contains(lines[0], "Totals overflow on narrow screens") {
-		t.Errorf("Detail pane should show seed-c, which is selected, not seed-d's late detail:\n%s", s.screen())
+	if lines := s.body(); len(lines) == 0 || !strings.Contains(lines[0], "Update screenshots in the README") {
+		t.Errorf("detail page should show seed-d, which is open, not seed-c's late detail:\n%s", s.screen())
+	}
+}
+
+func TestADetailThatArrivesAfterReturningToTheListingIsDiscarded(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.press(atSeedC)
+	listing := s.screen()
+
+	slow := s.pressHeld(enter)
+	s.press("-")
+	s.run(slow)
+
+	if got := s.screen(); got != listing {
+		t.Errorf("after seed-c's late detail arrived the screen is:\n%s\nwant the listing:\n%s", got, listing)
 	}
 }
 
@@ -455,10 +506,10 @@ func TestADetailThatCannotBeReadSaysSo(t *testing.T) {
 	// read as it answers for an Issue that does not exist.
 	s := launch(t, deletedIssue{Runner: bdtest.SeededReplay(t), id: "seed-c"})
 
-	s.press(selectSeedC)
+	s.open(atSeedC)
 
-	if line := s.detailLine("Could not load"); !strings.Contains(line, "Could not load seed-c") {
-		t.Errorf("Detail pane does not say seed-c could not be loaded:\n%s", s.screen())
+	if line := s.bodyLine("Could not load"); !strings.Contains(line, "Could not load seed-c") {
+		t.Errorf("detail page does not say seed-c could not be loaded:\n%s", s.screen())
 	}
 }
 
@@ -497,60 +548,3 @@ func ctrl(r rune) tea.KeyPressMsg {
 
 // enter is the Enter key, which press cannot spell.
 var enter = tea.KeyPressMsg{Code: tea.KeyEnter}
-
-func TestGgGAndCtrlDCtrlUMoveThroughTheDetailWhileItIsFocusedOrZoomed(t *testing.T) {
-	// seed-d's description runs far below the bottom of a 24-row terminal,
-	// whose Detail pane shows 21 lines: half a page is 10 lines.
-	const halfPage = 10
-	const title, end = "Update screenshots in the README", "Commit them in one change."
-	tests := []struct {
-		name string
-		// open shows seed-d's detail with the keyboard on it.
-		open func(s *session)
-	}{
-		{name: "focused", open: func(s *session) { s.press(selectSeedD + "l") }},
-		{name: "zoomed", open: func(s *session) { s.press(selectSeedD); s.pressKey(enter) }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			replay := bdtest.SeededReplay(t)
-			s := launch(t, replay)
-			s.resize(80, 24)
-			tt.open(s)
-			top, _, _ := s.pane("Detail")
-			if len(top) <= halfPage {
-				t.Fatalf("Detail pane shows %d lines, want more than half a page:\n%s", len(top), s.screen())
-			}
-
-			s.press("G")
-			if s.detailLine(end) == "" || s.detailLine(title) != "" {
-				t.Errorf("after G the Detail pane should show the end and not the title:\n%s", s.screen())
-			}
-
-			s.press("gg")
-			if got, _, _ := s.pane("Detail"); !slices.Equal(got, top) {
-				t.Errorf("after gg the Detail pane shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
-			}
-
-			s.pressKey(ctrl('d'))
-			if got, _, _ := s.pane("Detail"); len(got) == 0 || got[0] != top[halfPage] {
-				t.Errorf("after ctrl-d the Detail pane should start with %q, half a page down:\n%s", top[halfPage], s.screen())
-			}
-
-			s.pressKey(ctrl('u'))
-			if got, _, _ := s.pane("Detail"); !slices.Equal(got, top) {
-				t.Errorf("after ctrl-u the Detail pane shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
-			}
-
-			s.press("G")
-			s.pressKey(ctrl('d'))
-			if s.detailLine(end) == "" {
-				t.Errorf("ctrl-d at the bottom moved the end out of view:\n%s", s.screen())
-			}
-
-			if reads := detailReads(replay); !slices.Equal(reads, []string{"seed-a", "seed-c", "seed-d"}) {
-				t.Errorf("detail reads = %q, want only those that selected seed-d", reads)
-			}
-		})
-	}
-}

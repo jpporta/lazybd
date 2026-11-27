@@ -15,15 +15,16 @@ var keyMap = []struct {
 	key  string
 	says string
 }{
-	{key: "h", says: "focus"},
-	{key: "l", says: "focus"},
+	{key: "l", says: "drill into"},
+	{key: "h", says: "up"},
+	{key: "-", says: "up"},
 	{key: "j", says: "down"},
 	{key: "k", says: "up"},
 	{key: "gg", says: "first"},
 	{key: "G", says: "last"},
 	{key: "ctrl-d", says: "half a page"},
 	{key: "ctrl-u", says: "half a page"},
-	{key: "Enter", says: "zoom"},
+	{key: "Enter", says: "detail"},
 	{key: "Esc", says: "close"},
 	{key: "a", says: "assign to Me"},
 	{key: "A", says: "Assignee"},
@@ -55,6 +56,19 @@ func TestQuestionMarkOpensHelpListingEveryBinding(t *testing.T) {
 	}
 }
 
+func TestHelpMentionsNoPaneFocusOrZoom(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+
+	s.press("?")
+
+	help := strings.ToLower(s.screen())
+	for _, gone := range []string{"pane", "focus", "zoom"} {
+		if strings.Contains(help, gone) {
+			t.Errorf("help mentions %q:\n%s", gone, s.screen())
+		}
+	}
+}
+
 // bindingLine returns the screen line that starts with key, ignoring borders
 // and indentation, or "" when there is none.
 func (s *session) bindingLine(key string) string {
@@ -67,7 +81,7 @@ func (s *session) bindingLine(key string) string {
 	return ""
 }
 
-func TestClosingHelpReturnsToThePanesWithFocusAndSelectionUnchanged(t *testing.T) {
+func TestClosingHelpReturnsToTheListingWithTheCursorUnchanged(t *testing.T) {
 	tests := []struct {
 		name  string
 		close tea.KeyPressMsg
@@ -78,7 +92,7 @@ func TestClosingHelpReturnsToThePanesWithFocusAndSelectionUnchanged(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := launch(t, bdtest.SeededReplay(t))
-			s.press("ljj")
+			s.press("lj")
 			before := s.screen()
 
 			s.press("?")
@@ -97,14 +111,15 @@ func TestClosingHelpReturnsToThePanesWithFocusAndSelectionUnchanged(t *testing.T
 func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(120, 7)
-	s.press("ljj")
+	s.press("ljl")
 	before := s.screen()
 
 	s.press("?")
 	inHelp := s.screen()
-	s.press("hjkGggq")
+	s.press("hjkGgg-lq")
 	s.pressKey(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	s.pressKey(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	s.pressKey(enter)
 
 	if s.quit {
 		t.Fatal("q quit lazybd while help was open")
@@ -114,7 +129,7 @@ func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
 	}
 	s.pressKey(esc)
 	if got := s.screen(); got != before {
-		t.Errorf("keys pressed in help acted on the panes; after Esc the screen is:\n%s\nwant:\n%s", got, before)
+		t.Errorf("keys pressed in help acted on the listing; after Esc the screen is:\n%s\nwant:\n%s", got, before)
 	}
 }
 
