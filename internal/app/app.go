@@ -205,10 +205,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.refilter(func(f *tree.Filter) { f.Me = msg.name })
 	case statusPicked:
 		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
-	case closeConfirmed:
-		return m, m.closeIssue(msg)
-	case assigneePicked:
-		return m, m.assign(msg)
 	case wrote:
 		return m.showWrite(msg)
 	case detailLoaded:
@@ -266,11 +262,11 @@ func sameEntry(a, b tree.Entry) bool {
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
 	m = m.say(message{})
+	p := press{key: key, text: msg.Text, gg: m.pendingG && key == "g"}
 	if m.typing && key != "ctrl+c" {
 		m.pendingG = false
-		return m.typeFilter(msg), nil
+		return m.typeFilter(p), nil
 	}
-	p := press{key: key, text: msg.Text, gg: m.pendingG && key == "g"}
 	m.pendingG = key == "g" && !p.gg
 	// ctrl+c quits even from an overlay.
 	if m.overlay != nil && key != "ctrl+c" {
@@ -305,14 +301,17 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to), nil
 	}
+	if change, ok := filterKeys[p.key]; ok {
+		return m.refilter(change), nil
+	}
 	switch p.key {
 	case "l":
 		m = m.drillIn()
 	case "h", "-":
 		m = m.goUp()
 	case "enter":
-		if entry, ok := m.cursorEntry(); ok && !entry.NoEpic {
-			return m.openDetail(entry.Issue.ID)
+		if issue, ok := m.actedOn(); ok {
+			return m.openDetail(issue.ID)
 		}
 	case "a":
 		return m.toggleAssignedToMe()
@@ -324,40 +323,41 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		return m.closeOrReopen()
 	case "A":
 		m = m.openAssigneePicker()
-	case "c":
-		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
-	case "R":
-		m = m.refilter(func(f *tree.Filter) { f.Ready = !f.Ready })
-	case "m":
-		m = m.refilter(func(f *tree.Filter) { f.Mine = !f.Mine })
 	case "f":
 		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
 	case "/":
 		m.typing = true
-	case "esc":
-		m = m.refilter(func(f *tree.Filter) { f.Text = "" })
 	}
 	return m, nil
 }
 
+// filterKeys are the listing's keys that change the filter at once, each
+// with its change.
+var filterKeys = map[string]func(*tree.Filter){
+	"c":   func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
+	"R":   func(f *tree.Filter) { f.Ready = !f.Ready },
+	"m":   func(f *tree.Filter) { f.Mine = !f.Mine },
+	"esc": clearText,
+}
+
+// clearText clears the text filter.
+func clearText(f *tree.Filter) { f.Text = "" }
+
 // typeFilter handles a key press while the text filter is open: the
 // listing narrows as each character is typed or deleted, Enter keeps the
 // filter and gives keys back to the listing, and Esc clears and closes it.
-func (m Model) typeFilter(msg tea.KeyPressMsg) Model {
-	switch msg.String() {
+func (m Model) typeFilter(p press) Model {
+	switch p.key {
 	case "enter":
 		m.typing = false
 	case "esc":
 		m.typing = false
-		m = m.refilter(func(f *tree.Filter) { f.Text = "" })
+		m = m.refilter(clearText)
 	case "backspace":
-		m = m.refilter(func(f *tree.Filter) {
-			runes := []rune(f.Text)
-			f.Text = string(runes[:max(len(runes)-1, 0)])
-		})
+		m = m.refilter(func(f *tree.Filter) { f.Text = dropLastRune(f.Text) })
 	default:
-		if msg.Text != "" {
-			m = m.refilter(func(f *tree.Filter) { f.Text += msg.Text })
+		if p.text != "" {
+			m = m.refilter(func(f *tree.Filter) { f.Text += p.text })
 		}
 	}
 	return m

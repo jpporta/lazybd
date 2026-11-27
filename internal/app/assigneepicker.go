@@ -2,14 +2,12 @@ package app
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // assigneePicker is the picker A opens on an Issue: unassignedEntry, then
@@ -25,6 +23,9 @@ type assigneePicker struct {
 	// cursor is the index of the entry under the cursor among those
 	// matching query.
 	cursor int
+	// assign returns the write assigning the Issue to name, or unassigning
+	// it when name is "".
+	assign func(name string) tea.Cmd
 }
 
 // pickerEntry is one entry in the Assignee picker: a name, which is an
@@ -38,18 +39,12 @@ type pickerEntry struct {
 // unassignedEntry is the picker's first entry, which clears the Assignee.
 const unassignedEntry = "unassigned"
 
-// assigneePicked carries the Issue and the entry picked for it.
-type assigneePicked struct {
-	id    string
-	entry pickerEntry
-}
-
 // openAssigneePicker opens the Assignee picker on the Issue under the
 // cursor. It does nothing on the No-epic Issues entry, which is not an
 // Issue.
 func (m Model) openAssigneePicker() Model {
-	entry, ok := m.cursorEntry()
-	if !ok || entry.NoEpic {
+	issue, ok := m.actedOn()
+	if !ok {
 		return m
 	}
 	names := m.catalogue.Names()
@@ -65,21 +60,10 @@ func (m Model) openAssigneePicker() Model {
 	for _, name := range slices.Compact(names) {
 		entries = append(entries, pickerEntry{name: name, agent: m.catalogue.Has(name)})
 	}
-	m.overlay = assigneePicker{id: entry.Issue.ID, entries: entries}
+	m.overlay = assigneePicker{id: issue.ID, entries: entries, assign: func(name string) tea.Cmd {
+		return m.setAssignee(issue.ID, name)
+	}}
 	return m
-}
-
-// assign writes the picked entry as the Issue's Assignee.
-func (m Model) assign(picked assigneePicked) tea.Cmd {
-	id, name := picked.id, picked.entry.name
-	if picked.entry.unassign {
-		return m.write(id+" unassigned", func(ctx context.Context) error {
-			return m.gateway.Unassign(ctx, id)
-		})
-	}
-	return m.write(fmt.Sprintf("%s assigned to %s", id, name), func(ctx context.Context) error {
-		return m.gateway.Assign(ctx, id, name)
-	})
 }
 
 // matches returns the entries matching the typed text, in the picker's
@@ -110,49 +94,35 @@ func fuzzyMatch(name, query string) bool {
 	return true
 }
 
-func (p assigneePicker) update(pr press, sz size) (overlay, tea.Cmd) {
+func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 	matches := p.matches()
 	switch pr.key {
 	case "enter":
-		picked := assigneePicked{id: p.id}
+		typed := strings.TrimSpace(p.query)
 		switch {
+		case len(matches) > 0 && matches[p.cursor].unassign:
+			return nil, p.assign("")
 		case len(matches) > 0:
-			picked.entry = matches[p.cursor]
-		case strings.TrimSpace(p.query) != "":
-			picked.entry = pickerEntry{name: strings.TrimSpace(p.query)}
-		default:
-			return nil, nil
+			return nil, p.assign(matches[p.cursor].name)
+		case typed != "":
+			return nil, p.assign(typed)
 		}
-		return nil, func() tea.Msg { return picked }
+		return nil, nil
 	case "down", "ctrl+n":
 		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
 	case "up", "ctrl+p":
 		p.cursor = max(p.cursor-1, 0)
 	case "backspace":
-		runes := []rune(p.query)
-		p.query, p.cursor = string(runes[:max(len(runes)-1, 0)]), 0
+		p.query, p.cursor = dropLastRune(p.query), 0
 	default:
-		if text := typedText(pr.key); text != "" {
-			p.query, p.cursor = p.query+text, 0
+		if pr.text != "" {
+			p.query, p.cursor = p.query+pr.text, 0
 		}
 	}
 	return p, nil
 }
 
-// typedText returns the text a key press types, or "" for a key that types
-// none, such as enter or ctrl+n.
-func typedText(key string) string {
-	if key == "space" {
-		return " "
-	}
-	if len([]rune(key)) == 1 {
-		return key
-	}
-	return ""
-}
-
 func (p assigneePicker) view(sz size) string {
-	inner := max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
 	lines := []string{
 		headingStyle.Render("Assign " + p.id + " to"),
 		"> " + p.query + textCursor,
@@ -161,17 +131,12 @@ func (p assigneePicker) view(sz size) string {
 	if len(matches) == 0 {
 		lines = append(lines, unassignedStyle.Render(fmt.Sprintf("Enter assigns %q", strings.TrimSpace(p.query))))
 	}
-	// Show the rows that fit, scrolled just enough to keep the cursor in view.
-	rows := max(sz.height-4, 1)
-	first := max(p.cursor-rows+1, 0)
-	for i := first; i < min(first+rows, len(matches)); i++ {
+	from, to := scrolled(p.cursor, boxRows(sz, len(lines)), len(matches))
+	for i := from; i < to; i++ {
 		marker, style := rowMarker(i == p.cursor)
 		lines = append(lines, style.Render(marker)+matches[i].render(style))
 	}
-	for i, l := range lines {
-		lines[i] = ansi.Truncate(l, inner, "…")
-	}
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+	return boxed(sz, lines...)
 }
 
 // render draws the entry in base: an Agent in agentStyle and marked as one,

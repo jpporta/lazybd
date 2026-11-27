@@ -1,6 +1,11 @@
 package app
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
 
 // overlay is a view open on top of the listing or detail page, such as help.
 // While one is open it is drawn instead of the view underneath and takes
@@ -29,4 +34,41 @@ func (m Model) updateOverlay(p press) (Model, tea.Cmd) {
 		m.pendingG = false
 	}
 	return m, cmd
+}
+
+// boxed draws lines in the box every overlay is drawn in, as wide as a
+// terminal of size sz allows, each line cut to the box's inner width.
+func boxed(sz size, lines ...string) string {
+	inner := innerWidth(sz)
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, inner, "…")
+	}
+	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+}
+
+// innerWidth returns the columns inside an overlay's box, within its border
+// and padding, in a terminal of size sz. It is at least one.
+func innerWidth(sz size) int {
+	return max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
+}
+
+// boxRows returns how many rows an overlay's box has for its scrolled rows
+// in a terminal of size sz, below its border and the heading lines above
+// them. It is at least one.
+func boxRows(sz size, heading int) int {
+	return max(sz.height-boxStyle.GetVerticalFrameSize()-heading, 1)
+}
+
+// scrolled returns the indexes [from, to) of the n rows shown in a window of
+// rows rows, scrolled just enough to keep the row at cursor in view.
+func scrolled(cursor, rows, n int) (from, to int) {
+	from = max(cursor-rows+1, 0)
+	return from, min(from+rows, n)
+}
+
+// dropLastRune returns text without its last character, as backspace leaves
+// typed text.
+func dropLastRune(text string) string {
+	runes := []rune(text)
+	return string(runes[:max(len(runes)-1, 0)])
 }

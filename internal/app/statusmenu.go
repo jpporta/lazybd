@@ -1,11 +1,8 @@
 package app
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jpporta/lazybd/internal/beads"
 )
@@ -77,7 +74,7 @@ func (s statusMenu) update(p press, sz size) (overlay, tea.Cmd) {
 		}
 		return nil, s.pick(picked)
 	}
-	if to, ok := motion(p, s.cursor, last, max(menuRows(sz)/2, 1)); ok {
+	if to, ok := motion(p, s.cursor, last, max(boxRows(sz, 1)/2, 1)); ok {
 		s.cursor = max(min(to, last), 0)
 	}
 	return s, nil
@@ -95,20 +92,11 @@ func (s statusMenu) view(sz size) string {
 		}
 		entries = append(entries, statusStyle(st.Name, lipgloss.NewStyle()).Render(icon)+" "+st.Name)
 	}
-	// Show the rows that fit, scrolled just enough to keep the cursor in view.
-	rows := menuRows(sz)
-	first := max(s.cursor-rows+1, 0)
-	inner := max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
-	lines := []string{ansi.Truncate(headingStyle.Render(s.title), inner, "…")}
-	for i := first; i < min(first+rows, len(entries)); i++ {
+	lines := []string{headingStyle.Render(s.title)}
+	from, to := scrolled(s.cursor, boxRows(sz, len(lines)), len(entries))
+	for i := from; i < to; i++ {
 		marker, style := rowMarker(i == s.cursor)
-		lines = append(lines, ansi.Truncate(style.Render(marker)+entries[i], inner, "…"))
+		lines = append(lines, style.Render(marker)+entries[i])
 	}
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
-}
-
-// menuRows returns how many entries the status menu shows in a terminal of
-// size sz: the rows left below its border and title. It is at least one.
-func menuRows(sz size) int {
-	return max(sz.height-3, 1)
+	return boxed(sz, lines...)
 }
