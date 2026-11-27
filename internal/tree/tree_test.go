@@ -23,7 +23,7 @@ func closedTask(id, parent string) beads.Issue {
 }
 
 // ids returns each entry's id, "(no epic)" for the No-epic Issues entry, with
-// " ›" after an entry that has Children to drill into.
+// " ›" after a Drillable entry.
 func ids(entries []tree.Entry) []string {
 	var out []string
 	for _, entry := range entries {
@@ -31,7 +31,7 @@ func ids(entries []tree.Entry) []string {
 		if entry.NoEpic {
 			id = "(no epic)"
 		}
-		if entry.HasChildren {
+		if entry.Drillable {
 			id += " ›"
 		}
 		out = append(out, id)
@@ -115,7 +115,7 @@ func TestTheNoEpicEntryListsTheTopLevelNoEpicIssues(t *testing.T) {
 	}
 }
 
-func TestAnEntryWhoseChildrenAreAllHiddenHasNoChildrenToDrillInto(t *testing.T) {
+func TestAnEntryWhoseChildrenAreAllHiddenIsNotDrillable(t *testing.T) {
 	snap := beads.Snapshot{Issues: []beads.Issue{
 		epic("e", ""),
 		task("e.1", "e"),

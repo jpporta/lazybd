@@ -68,21 +68,11 @@ func (m Model) detailOpen() bool {
 // half a page, gg and G go to the top and bottom, and - returns to the
 // listing. Every other key does nothing.
 func (m Model) detailKey(key string, gg bool) Model {
-	switch {
-	case key == "-":
+	if to, ok := m.motion(key, gg, m.detail.offset, len(m.detail.lines)); ok {
+		return m.scrollDetail(to)
+	}
+	if key == "-" {
 		m.detail = detailState{}
-	case key == "j":
-		m = m.scrollDetail(m.detail.offset + 1)
-	case key == "k":
-		m = m.scrollDetail(m.detail.offset - 1)
-	case key == "ctrl+d":
-		m = m.scrollDetail(m.detail.offset + m.halfPage())
-	case key == "ctrl+u":
-		m = m.scrollDetail(m.detail.offset - m.halfPage())
-	case key == "g" && gg:
-		m = m.scrollDetail(0)
-	case key == "G":
-		m = m.scrollDetail(len(m.detail.lines))
 	}
 	return m
 }
@@ -90,7 +80,7 @@ func (m Model) detailKey(key string, gg bool) Model {
 // scrollDetail makes offset the detail's first line shown, or the nearest
 // offset that keeps the page within the detail.
 func (m Model) scrollDetail(offset int) Model {
-	m.detail.offset = max(min(offset, len(m.detail.lines)-m.rows()), 0)
+	m.detail.offset = max(min(offset, len(m.detail.lines)-m.pageHeight()), 0)
 	return m
 }
 
@@ -123,7 +113,7 @@ func (m Model) layoutDetail() Model {
 // detailView returns the detail page's lines that fit below the header.
 func (m Model) detailView() []string {
 	lines := m.detail.lines[m.detail.offset:]
-	return lines[:min(len(lines), m.rows())]
+	return lines[:min(len(lines), m.pageHeight())]
 }
 
 // detailLines lays out d in width columns, rendering markdown with md: title,

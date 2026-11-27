@@ -28,9 +28,8 @@ type Model struct {
 	// path holds the listings above the current one, the top level first,
 	// each with the entry drilled into from it and where it was left.
 	path []level
-	// cursor is the index of the current listing's row under the cursor, and
-	// offset the index of its first row shown.
-	cursor, offset int
+	// position is where the current listing is.
+	position
 	// pendingG is set by a g press, so that a second g completes gg.
 	pendingG bool
 	// width and height are the terminal's size in columns and rows.
@@ -47,7 +46,13 @@ type Model struct {
 type level struct {
 	// entry is the row that was drilled into.
 	entry tree.Entry
-	// cursor and offset are the listing's, as it was left.
+	// position is where the listing was left.
+	position
+}
+
+// position is where a listing is: cursor is the index of its row under the
+// cursor, and offset the index of its first row shown.
+type position struct {
 	cursor, offset int
 }
 
@@ -115,31 +120,48 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // listingKey handles a key press in a listing, given the key and whether it
 // completes gg.
 func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
+	if to, ok := m.motion(key, gg, m.cursor, len(m.listing())-1); ok {
+		return m.moveTo(to), nil
+	}
 	switch key {
-	case "j":
-		m = m.moveTo(m.cursor + 1)
-	case "k":
-		m = m.moveTo(m.cursor - 1)
-	case "g":
-		if gg {
-			m = m.moveTo(0)
-		}
-	case "G":
-		m = m.moveTo(len(m.listing()) - 1)
-	case "ctrl+d":
-		m = m.moveTo(m.cursor + m.halfPage())
-	case "ctrl+u":
-		m = m.moveTo(m.cursor - m.halfPage())
 	case "l":
 		m = m.drillIn()
 	case "h", "-":
 		m = m.goUp()
 	case "enter":
-		if entry, ok := m.entry(); ok && !entry.NoEpic {
+		if entry, ok := m.cursorEntry(); ok && !entry.NoEpic {
 			return m.openDetail(entry.Issue.ID)
 		}
 	}
 	return m, nil
+}
+
+// motion returns where a motion key moves to from index from, in a view
+// whose last index is last, given whether the key completes gg, and false
+// when the key is not a motion. Both views use it: a listing moves its
+// cursor, the detail page its first line shown. The target may lie outside
+// the view; the caller clamps it.
+//
+//	key           target
+//	j / k         from+1 / from-1
+//	ctrl-d/ctrl-u from ± half a page
+//	gg / G        0 / last
+func (m Model) motion(key string, gg bool, from, last int) (target int, ok bool) {
+	switch {
+	case key == "j":
+		return from + 1, true
+	case key == "k":
+		return from - 1, true
+	case key == "ctrl+d":
+		return from + m.halfPage(), true
+	case key == "ctrl+u":
+		return from - m.halfPage(), true
+	case key == "g" && gg:
+		return 0, true
+	case key == "G":
+		return last, true
+	}
+	return 0, false
 }
 
 // moveTo puts the cursor on the row at index, or on the nearest end when
@@ -150,23 +172,23 @@ func (m Model) moveTo(index int) Model {
 	// The outer max keeps the cursor on the first row while the listing is
 	// empty, as it is before the snapshot loads.
 	m.cursor = max(min(index, n-1), 0)
-	rows := m.rows()
+	height := m.pageHeight()
 	m.offset = min(m.offset, m.cursor)
-	m.offset = max(m.offset, m.cursor-rows+1)
-	m.offset = max(min(m.offset, n-rows), 0)
+	m.offset = max(m.offset, m.cursor-height+1)
+	m.offset = max(min(m.offset, n-height), 0)
 	return m
 }
 
-// drillIn replaces the listing with the children of the row under the
-// cursor, when it has any.
+// drillIn replaces the listing with the Children of the row under the
+// cursor, when it is Drillable.
 func (m Model) drillIn() Model {
-	entry, ok := m.entry()
-	if !ok || !entry.HasChildren {
+	entry, ok := m.cursorEntry()
+	if !ok || !entry.Drillable {
 		return m
 	}
 	// Clip makes append copy the path, so models sharing it are unaffected.
-	m.path = append(slices.Clip(m.path), level{entry: entry, cursor: m.cursor, offset: m.offset})
-	m.cursor, m.offset = 0, 0
+	m.path = append(slices.Clip(m.path), level{entry: entry, position: m.position})
+	m.position = position{}
 	return m
 }
 
@@ -177,7 +199,7 @@ func (m Model) goUp() Model {
 	}
 	up := m.path[len(m.path)-1]
 	m.path = m.path[:len(m.path)-1]
-	m.cursor, m.offset = up.cursor, up.offset
+	m.position = up.position
 	return m
 }
 
@@ -189,9 +211,9 @@ func (m Model) listing() []tree.Entry {
 	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry)
 }
 
-// entry returns the row under the cursor, and false when the listing is
-// empty.
-func (m Model) entry() (tree.Entry, bool) {
+// cursorEntry returns the row under the cursor, and false when the listing
+// is empty.
+func (m Model) cursorEntry() (tree.Entry, bool) {
 	rows := m.listing()
 	if m.cursor >= len(rows) {
 		return tree.Entry{}, false
@@ -199,10 +221,10 @@ func (m Model) entry() (tree.Entry, bool) {
 	return rows[m.cursor], true
 }
 
-// rows returns how many rows a view shows below its header. Until the
+// pageHeight returns how many rows a view shows below its header. Until the
 // terminal reports its size, that is for a terminal defaultHeight rows tall.
 // It is at least one row.
-func (m Model) rows() int {
+func (m Model) pageHeight() int {
 	height := m.height
 	if height == 0 {
 		height = defaultHeight
@@ -212,28 +234,38 @@ func (m Model) rows() int {
 
 // halfPage returns half the rows a view shows, and at least one.
 func (m Model) halfPage() int {
-	return max(m.rows()/2, 1)
+	return max(m.pageHeight()/2, 1)
 }
 
 // header returns the path from the top level to the current listing, as
-// /seed-a/seed-a.2, followed by the open detail page's Issue.
+// /seed-a/seed-a.2. On the detail page the path goes on to the page's Issue
+// and ends in detailMarker, so it never reads as a listing's path.
 func (m Model) header() string {
 	var names []string
 	for _, up := range m.path {
-		names = append(names, entryName(up.entry))
+		names = append(names, entryText(up.entry, lipgloss.NewStyle(), issueIDText))
 	}
 	if m.detailOpen() {
-		names = append(names, m.detail.id)
+		return "/" + strings.Join(append(names, m.detail.id), "/") + detailMarker
 	}
 	return "/" + strings.Join(names, "/")
 }
 
-// entryName returns how a path names entry.
-func entryName(entry tree.Entry) string {
+// detailMarker ends the detail page's header.
+const detailMarker = " · detail"
+
+// entryText renders entry in style: noEpicName for the No-epic Issues entry,
+// and otherwise its Issue as issueText renders it.
+func entryText(entry tree.Entry, style lipgloss.Style, issueText func(beads.Issue, lipgloss.Style) string) string {
 	if entry.NoEpic {
-		return noEpicName
+		return style.Render(noEpicName)
 	}
-	return entry.Issue.ID
+	return issueText(entry.Issue, style)
+}
+
+// issueIDText renders issue's id in style.
+func issueIDText(issue beads.Issue, style lipgloss.Style) string {
+	return style.Render(issue.ID)
 }
 
 // noEpicName is how the No-epic Issues entry is shown.
@@ -265,24 +297,19 @@ func (m Model) View() tea.View {
 }
 
 // listingView renders the current listing's rows that fit below the header.
-// Top-level rows show their progress, and a row with children is marked.
+// Top-level rows show their progress, and a Drillable row is marked.
 func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
 	var lines []string
-	for i := m.offset; i < min(len(rows), m.offset+m.rows()); i++ {
+	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
 		entry := rows[i]
 		marker, style := rowMarker(i == m.cursor)
-		line := style.Render(marker)
-		if entry.NoEpic {
-			line += style.Render(noEpicName)
-		} else {
-			line += issueLine(entry.Issue, style)
-		}
+		line := style.Render(marker) + entryText(entry, style, issueLine)
 		if top {
 			line += style.Render(fmt.Sprintf("  %d/%d", entry.Closed, entry.Total))
 		}
-		if entry.HasChildren {
+		if entry.Drillable {
 			line += style.Render("  ›")
 		}
 		lines = append(lines, line)

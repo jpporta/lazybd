@@ -134,8 +134,8 @@ func (s *session) selected() string {
 var issueID = regexp.MustCompile(`seed-[a-z0-9.]+`)
 
 // listed returns the listing's rows as ids, in screen order: "(no epic)" for
-// the No-epic Issues entry, followed by " ›" when the row is marked as having
-// Children.
+// the No-epic Issues entry, followed by " ›" when the row is marked
+// Drillable.
 func (s *session) listed() []string {
 	var out []string
 	for _, l := range s.body() {
@@ -146,16 +146,17 @@ func (s *session) listed() []string {
 		if id == "" {
 			continue
 		}
-		if strings.Contains(l, childrenMarker) {
-			id += " " + childrenMarker
+		if strings.Contains(l, drillableMarker) {
+			id += " " + drillableMarker
 		}
 		out = append(out, id)
 	}
 	return out
 }
 
-// childrenMarker is how the screen marks a row that has Children.
-const childrenMarker = "›"
+// drillableMarker is how the screen marks a Drillable row: one with an Issue
+// beneath it that is not Closed.
+const drillableMarker = "›"
 
 func TestLazybdOpensOnTheTopLevelListing(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))

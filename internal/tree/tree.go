@@ -18,8 +18,10 @@ type Entry struct {
 	Issue beads.Issue
 	// NoEpic marks the No-epic Issues entry.
 	NoEpic bool
-	// HasChildren reports whether the entry lists anything when drilled into.
-	HasChildren bool
+	// Drillable reports whether drilling into the entry lists anything: some
+	// Issue beneath it is not Closed. An entry whose Children are all Closed
+	// is not Drillable.
+	Drillable bool
 	// Closed and Total count the entry's descendants (for the No-epic Issues
 	// entry, the No-epic Issues themselves) at every depth, Closed ones
 	// included.
@@ -46,7 +48,7 @@ func Top(snap beads.Snapshot) []Entry {
 	noEpic.Closed, noEpic.Total = progress(noEpicIssues(snap))
 	if noEpic.Closed < noEpic.Total {
 		// An Issue that is not Closed is listed, or its top-level ancestor is.
-		noEpic.HasChildren = true
+		noEpic.Drillable = true
 		entries = append(entries, noEpic)
 	}
 	return entries
@@ -84,8 +86,8 @@ func Children(snap beads.Snapshot, parent Entry) []Entry {
 func newEntry(children map[string][]beads.Issue, issue beads.Issue) (entry Entry, visible bool) {
 	entry = Entry{Issue: issue}
 	entry.Closed, entry.Total = progress(descendants(children, issue.ID))
-	entry.HasChildren = entry.Closed < entry.Total
-	return entry, !issue.Closed || entry.HasChildren
+	entry.Drillable = entry.Closed < entry.Total
+	return entry, !issue.Closed || entry.Drillable
 }
 
 func byID(a, b beads.Issue) int { return compareIDs(a.ID, b.ID) }

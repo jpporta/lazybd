@@ -54,19 +54,19 @@ func TestEnterOpensTheDetailPageOfTheRowUnderTheCursor(t *testing.T) {
 		assignee string
 	}{
 		{
-			name: "a Top-level Epic", keys: atSeedA, header: "/seed-a",
+			name: "a Top-level Epic", keys: atSeedA, header: "/seed-a · detail",
 			title: "Checkout redesign", id: "seed-a", status: "open", assignee: "unassigned",
 		},
 		{
-			name: "an Issue assigned to Me", keys: atSeedA1, header: "/seed-a/seed-a.1",
+			name: "an Issue assigned to Me", keys: atSeedA1, header: "/seed-a/seed-a.1 · detail",
 			title: "Collapse address and payment steps", id: "seed-a.1", status: "in_progress", assignee: bdtest.MeName,
 		},
 		{
-			name: "an unassigned Issue", keys: atSeedA22, header: "/seed-a/seed-a.2/seed-a.2.2",
+			name: "an unassigned Issue", keys: atSeedA22, header: "/seed-a/seed-a.2/seed-a.2.2 · detail",
 			title: "Add wallet provider", id: "seed-a.2.2", status: "open", assignee: "unassigned",
 		},
 		{
-			name: "a No-epic Issue", keys: atSeedC, header: "/(no epic)/seed-c",
+			name: "a No-epic Issue", keys: atSeedC, header: "/(no epic)/seed-c · detail",
 			title: "Totals overflow on narrow screens", id: "seed-c", status: "open", assignee: "Riley Reviewer",
 		},
 	}
