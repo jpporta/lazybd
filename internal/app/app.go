@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/jpporta/lazybd/internal/agents"
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
 	"github.com/jpporta/lazybd/internal/tree"
@@ -65,6 +66,10 @@ type Model struct {
 	detail detailState
 	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
+	// agentDirs are the agent definition directories the catalogue is read
+	// from, and catalogue the Agents read from them.
+	agentDirs []string
+	catalogue agents.Catalogue
 }
 
 // level is a listing above the current one.
@@ -84,9 +89,10 @@ type position struct {
 // New returns the application reading beads through runner and the time
 // through now, reloading the snapshot every so often; every of 0 starts no
 // timer, leaving reloads to Tick messages and the r key. ctx bounds every bd
-// call the application makes.
-func New(ctx context.Context, runner bd.Runner, now func() time.Time, every time.Duration) Model {
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every}
+// call the application makes. The agent catalogue is read from agentDirs,
+// the user-level and repository-level agent definition directories.
+func New(ctx context.Context, runner bd.Runner, now func() time.Time, every time.Duration, agentDirs ...string) Model {
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every, agentDirs: agentDirs}
 }
 
 // Tick is the refresh timer's message: it reloads the snapshot.
@@ -112,10 +118,21 @@ type meIdentified struct {
 	name string
 }
 
-// Init loads the first snapshot, the repository's name and who Me is, and
-// starts the refresh timer.
+// Init loads the first snapshot, the repository's name, who Me is and the
+// agent catalogue, and starts the refresh timer.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.readCatalogue, m.nextTick())
+}
+
+// catalogueRead carries the agent catalogue.
+type catalogueRead struct {
+	catalogue agents.Catalogue
+}
+
+// readCatalogue reads the agent catalogue from the agent definition
+// directories.
+func (m Model) readCatalogue() tea.Msg {
+	return catalogueRead{catalogue: agents.Read(m.agentDirs...)}
 }
 
 // identifyMe reads who Me is. Failing to read it leaves Me unknown, so that
@@ -172,10 +189,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
 		m.repository = msg.name
+	case catalogueRead:
+		m.catalogue = msg.catalogue
 	case meIdentified:
 		m = m.refilter(func(f *tree.Filter) { f.Me = msg.name })
 	case statusPicked:
 		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
+	case assigneePicked:
+		return m, m.assign(msg)
 	case wrote:
 		return m.showWrite(msg)
 	case detailLoaded:
@@ -280,6 +301,8 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	case "a":
 		return m.toggleAssignedToMe()
+	case "A":
+		m = m.openAssigneePicker()
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
 	case "R":
@@ -591,7 +614,7 @@ func (m Model) listingView() []string {
 	}
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width))
+		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
 	}
 	return lines
 }
@@ -603,10 +626,11 @@ const noMatch = "no issues match"
 // rowLine renders one listing row in width columns: the cursor marker, then
 // for an Issue its status symbol, id, title, priority and Assignee, or
 // noEpicName for the No-epic Issues entry. A top-level row shows its
-// progress, and a Drillable row is marked. When the row is too wide its
-// title is cut first, and left out when too little of it would show, so the
-// parts that tell rows apart stay on screen.
-func rowLine(entry tree.Entry, selected, top bool, width int) string {
+// progress, and a Drillable row is marked. An Assignee in catalogue is drawn
+// as an Agent. When the row is too wide its title is cut first, and left out
+// when too little of it would show, so the parts that tell rows apart stay
+// on screen.
+func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
 	marker, style := rowMarker(selected)
 	sep := style.Render("  ")
 	lead, title := style.Render(marker), ""
@@ -621,7 +645,7 @@ func rowLine(entry tree.Entry, selected, top bool, width int) string {
 		}
 		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
 		title = style.Render(issue.Title)
-		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, style))
+		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, catalogue, style))
 	}
 	if top {
 		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))
@@ -699,11 +723,14 @@ func statusStyle(status string, base lipgloss.Style) lipgloss.Style {
 	return base
 }
 
-// assigneeText renders assignee in base, or "unassigned", set apart from a
-// name, when there is none.
-func assigneeText(assignee string, base lipgloss.Style) string {
-	if assignee == "" {
+// assigneeText renders assignee in base, in agentStyle when catalogue names
+// it as an Agent, or "unassigned", set apart from a name, when there is none.
+func assigneeText(assignee string, catalogue agents.Catalogue, base lipgloss.Style) string {
+	switch {
+	case assignee == "":
 		return base.Inherit(unassignedStyle).Render("unassigned")
+	case catalogue.Has(assignee):
+		return base.Inherit(agentStyle).Render(assignee)
 	}
 	return base.Render(assignee)
 }
