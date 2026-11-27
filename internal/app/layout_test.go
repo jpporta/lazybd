@@ -135,3 +135,64 @@ func TestTheDetailScrollPositionSurvivesAResize(t *testing.T) {
 		t.Errorf("after a resize the detail page starts at %q, want %q where it was scrolled to\n%s", got, first, s.screen())
 	}
 }
+
+func TestTheDetailScrollPositionSurvivesAWidthChange(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(120, 12)
+	s.open(atSeedC)
+	// Scroll until the Comments heading is the first line shown.
+	for i := 0; i < 20 && strings.TrimSpace(s.body()[0]) != "Comments"; i++ {
+		s.press("j")
+	}
+	if got := strings.TrimSpace(s.body()[0]); got != "Comments" {
+		t.Fatalf("could not scroll the Comments heading to the top:\n%s", s.screen())
+	}
+
+	// Narrower, the description and the Blocks line above Comments wrap onto
+	// more lines; wider again, they unwrap.
+	for _, width := range []int{40, 24, 120} {
+		s.resize(width, 12)
+
+		if got := strings.TrimSpace(s.body()[0]); got != "Comments" {
+			t.Errorf("after a resize to %d columns the detail page starts at %q, want the Comments heading where it was scrolled to\n%s", width, got, s.screen())
+		}
+	}
+}
+
+func TestAtANarrowWidthTheDetailPageKeepsIdsAndHyphenatedValuesWhole(t *testing.T) {
+	for width := 12; width <= 24; width++ {
+		t.Run(fmt.Sprintf("%d columns", width), func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+			s.resize(width, 100)
+
+			s.open(atSeedC)
+
+			details := strings.Join(s.section("Details"), "\n")
+			for _, want := range []string{"gh-42", "2026-01-01"} {
+				if !strings.Contains(details, want) {
+					t.Errorf("the Details section does not show %q whole:\n%s", want, details)
+				}
+			}
+			if blocks := strings.Join(s.section("Blocks"), "\n"); !strings.Contains(blocks, "seed-d") {
+				t.Errorf("the Blocks section does not show seed-d whole:\n%s", blocks)
+			}
+		})
+	}
+}
+
+func TestAnErrorScreenFitsASmallTerminal(t *testing.T) {
+	for _, tt := range errorScreens {
+		for _, size := range []struct{ width, height int }{{40, 12}, {24, 6}, {12, 3}} {
+			t.Run(fmt.Sprintf("%s at %dx%d", tt.name, size.width, size.height), func(t *testing.T) {
+				s := launch(t, tt.runner(t))
+
+				s.resize(size.width, size.height)
+
+				// screen fails the test when the screen overflows the terminal.
+				if s.screen() == "" {
+					t.Error("the error screen is empty")
+				}
+			})
+		}
+	}
+}

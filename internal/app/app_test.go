@@ -436,6 +436,8 @@ func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
 	for i, tt := range errorScreens {
 		t.Run(tt.name, func(t *testing.T) {
 			s := launch(t, tt.runner(t))
+			// Wide enough that no phrase checked is wrapped onto two lines.
+			s.resize(200, 24)
 
 			for _, want := range tt.says {
 				if s.line(want) == "" {

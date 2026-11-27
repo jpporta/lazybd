@@ -25,6 +25,10 @@ type detailState struct {
 	// lines is the laid-out detail; offset is the first line shown.
 	lines  []string
 	offset int
+	// starts holds the index in lines of each block's first line. A block is
+	// one piece of the detail, such as the title, a section heading or a
+	// field, wrapped as a whole; a resize lays each block out again.
+	starts []int
 }
 
 // detailLoaded carries the result of loading one Issue's detail.
@@ -84,8 +88,10 @@ func (m Model) scrollDetail(offset int) Model {
 	return m
 }
 
-// layoutDetail lays the open detail page out at the terminal's width,
-// keeping the scroll offset within the new lines.
+// layoutDetail lays the open detail page out at the terminal's width. The
+// line at the top of the page stays there as far as the new layout allows:
+// the page keeps to the block that line belongs to, and to the same share of
+// the way through that block.
 func (m Model) layoutDetail() Model {
 	if !m.detailOpen() {
 		return m
@@ -98,16 +104,43 @@ func (m Model) layoutDetail() Model {
 		m.markdown = newMarkdownRenderer(width)
 	}
 	d := m.detail
+	block, into, of := d.topBlock()
+	var blocks [][]string
 	switch {
 	case !d.loaded:
-		d.lines = nil
 	case d.err != nil:
-		d.lines = wrap(fmt.Sprintf("Could not load %s: %v", d.id, d.err), width)
+		blocks = [][]string{wrap(fmt.Sprintf("Could not load %s: %v", d.id, d.err), width)}
 	default:
-		d.lines = detailLines(d.issue, width, m.markdown)
+		blocks = detailBlocks(d.issue, width, m.markdown)
+	}
+	d.lines, d.starts = nil, nil
+	for _, b := range blocks {
+		d.starts = append(d.starts, len(d.lines))
+		d.lines = append(d.lines, b...)
+	}
+	d.offset = 0
+	if block < len(blocks) {
+		d.offset = d.starts[block] + into*len(blocks[block])/of
 	}
 	m.detail = d
 	return m.scrollDetail(d.offset)
+}
+
+// topBlock returns the index of the block holding the first line shown, how
+// many lines into the block that line is, and how many lines the block has.
+// With no lines laid out, it is the start of the first block.
+func (d detailState) topBlock() (block, into, of int) {
+	if len(d.starts) == 0 {
+		return 0, 0, 1
+	}
+	for block+1 < len(d.starts) && d.starts[block+1] <= d.offset {
+		block++
+	}
+	end := len(d.lines)
+	if block+1 < len(d.starts) {
+		end = d.starts[block+1]
+	}
+	return block, d.offset - d.starts[block], max(end-d.starts[block], 1)
 }
 
 // detailView returns the detail page's lines that fit below the header.
@@ -116,72 +149,71 @@ func (m Model) detailView() []string {
 	return lines[:min(len(lines), m.pageHeight())]
 }
 
-// detailLines lays out d in width columns, rendering markdown with md: title,
-// then id, status and Assignee, then each section that has content.
-func detailLines(d beads.Detail, width int, md markdownRenderer) []string {
+// detailBlocks lays out d in width columns as blocks, rendering markdown
+// with md: title, then id, status and Assignee, then each section that has
+// content.
+func detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
 	plain := lipgloss.NewStyle()
-	lines := wrap(headingStyle.Render(d.Title), width)
-	lines = append(lines, sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain))...)
+	blocks := [][]string{
+		renderLines(headingStyle, wrap(d.Title, width)),
+		sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain)),
+	}
 
-	section := func(heading string, body []string) {
+	section := func(heading string, body [][]string) {
 		if len(body) > 0 {
-			lines = append(lines, "", headingStyle.Render(heading))
-			lines = append(lines, body...)
+			blocks = append(blocks, []string{"", headingStyle.Render(heading)})
+			blocks = append(blocks, body...)
 		}
 	}
 	if d.Description != "" {
-		lines = append(lines, "")
-		lines = append(lines, md.lines(d.Description)...)
+		blocks = append(blocks, []string{""}, md.lines(d.Description))
 	}
-	section("Blocked by", relatedLines(d.BlockedBy, width))
-	section("Blocks", relatedLines(d.Blocks, width))
-	var comments []string
+	section("Blocked by", relatedBlocks(d.BlockedBy, width))
+	section("Blocks", relatedBlocks(d.Blocks, width))
+	var comments [][]string
 	for i, c := range d.Comments {
 		if i > 0 {
-			comments = append(comments, "")
+			comments = append(comments, []string{""})
 		}
-		comments = append(comments, faintStyle.Render(c.Author+"  "+formatTime(c.CreatedAt)))
-		comments = append(comments, md.lines(c.Text)...)
+		comments = append(comments,
+			[]string{faintStyle.Render(c.Author + "  " + formatTime(c.CreatedAt))},
+			md.lines(c.Text))
 	}
 	section("Comments", comments)
 	if d.Notes != "" {
-		section("Notes", md.lines(d.Notes))
+		section("Notes", [][]string{md.lines(d.Notes)})
 	}
 
-	fields := []string{
-		field("Priority", fmt.Sprintf("P%d", d.Priority)),
-		field("Type", d.Type),
+	details := [][]string{
+		field("Priority", fmt.Sprintf("P%d", d.Priority), width),
+		field("Type", d.Type, width),
 	}
 	if len(d.Labels) > 0 {
-		fields = append(fields, field("Labels", strings.Join(d.Labels, ", ")))
+		details = append(details, field("Labels", strings.Join(d.Labels, ", "), width))
 	}
 	if d.ExternalRef != "" {
-		fields = append(fields, field("External ref", d.ExternalRef))
+		details = append(details, field("External ref", d.ExternalRef, width))
 	}
-	fields = append(fields,
-		field("Created", formatTime(d.CreatedAt)),
-		field("Updated", formatTime(d.UpdatedAt)),
+	details = append(details,
+		field("Created", formatTime(d.CreatedAt), width),
+		field("Updated", formatTime(d.UpdatedAt), width),
 	)
-	var details []string
-	for _, f := range fields {
-		details = append(details, wrap(f, width)...)
-	}
 	section("Details", details)
-	return lines
+	return blocks
 }
 
-// relatedLines renders one line per related Issue: id, title and status.
-func relatedLines(related []beads.Related, width int) []string {
-	var lines []string
+// relatedBlocks renders one block per related Issue: id, title and status.
+func relatedBlocks(related []beads.Related, width int) [][]string {
+	var blocks [][]string
 	for _, r := range related {
-		lines = append(lines, wrap(fmt.Sprintf("%s  %s  %s", r.ID, r.Title, r.Status), width)...)
+		blocks = append(blocks, wrap(fmt.Sprintf("%s  %s  %s", r.ID, r.Title, r.Status), width))
 	}
-	return lines
+	return blocks
 }
 
 // sideBySide renders parts on one line, two spaces apart, when they fit in
 // width columns, and otherwise one part per line, so that no part is broken
-// in two: ids and Agent names contain hyphens that wrapping would break at.
+// in two: an Assignee's name has spaces that wrapping would break at.
 func sideBySide(width int, parts ...string) []string {
 	if line := strings.Join(parts, "  "); ansi.StringWidth(line) <= width {
 		return []string{line}
@@ -189,9 +221,19 @@ func sideBySide(width int, parts ...string) []string {
 	return parts
 }
 
-// field renders one line of the Details section.
-func field(name, value string) string {
-	return faintStyle.Render(fmt.Sprintf("%-14s", name)) + value
+// fieldNameWidth is the columns a field's name is padded to in the Details
+// section, so that the values beside the names line up.
+const fieldNameWidth = 14
+
+// field renders one entry of the Details section in width columns: its name
+// with the value beside it when they fit on one line, and otherwise the name
+// above the value wrapped to the width.
+func field(name, value string, width int) []string {
+	label := fmt.Sprintf("%-*s", fieldNameWidth, name)
+	if ansi.StringWidth(label+value) <= width {
+		return []string{faintStyle.Render(label) + value}
+	}
+	return append([]string{faintStyle.Render(name)}, wrap(value, width)...)
 }
 
 // formatTime renders t to the minute in the time zone bd reported it in.
@@ -199,9 +241,45 @@ func formatTime(t time.Time) string {
 	return t.Format("2006-01-02 15:04 MST")
 }
 
-// wrap word-wraps text to width columns and splits it into lines.
+// wrap word-wraps unstyled text to width columns and splits it into lines.
+// It breaks lines only at spaces, so ids, Agent names, dates and other words
+// with hyphens stay whole; a word wider than width is broken where the width
+// runs out.
 func wrap(text string, width int) []string {
-	return strings.Split(lipgloss.NewStyle().Width(width).Render(text), "\n")
+	width = max(width, 1)
+	var lines []string
+	for _, paragraph := range strings.Split(text, "\n") {
+		// fresh is set while line holds nothing since the last break.
+		line, fresh := "", true
+		for _, word := range strings.Split(paragraph, " ") {
+			if !fresh {
+				if ansi.StringWidth(line+" "+word) <= width {
+					line += " " + word
+					continue
+				}
+				lines = append(lines, line)
+				line, fresh = "", true
+				if word == "" {
+					// Spaces at a break are dropped.
+					continue
+				}
+			}
+			pieces := strings.Split(ansi.Hardwrap(word, width, false), "\n")
+			lines = append(lines, pieces[:len(pieces)-1]...)
+			line, fresh = pieces[len(pieces)-1], false
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// renderLines renders each of lines in style.
+func renderLines(style lipgloss.Style, lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = style.Render(l)
+	}
+	return out
 }
 
 // markdownRenderer renders markdown in width columns. Building a Glamour

@@ -313,19 +313,20 @@ const noEpicName = "(no epic)"
 
 // View renders the screen.
 func (m Model) View() tea.View {
+	sz := m.size()
 	switch {
 	case m.overlay != nil:
-		return tea.NewView(strings.Join(fit(strings.Split(m.overlay.view(m.size()), "\n"), m.size()), "\n"))
+		return fittedView(strings.Split(m.overlay.view(sz), "\n"), sz)
 	case errors.Is(m.err, bd.ErrNotRunnable):
-		return tea.NewView(errorScreen("lazybd could not run bd.",
+		return fittedView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
-			m.err))
+			m.err, sz.width), sz)
 	case errors.Is(m.err, beads.ErrNoDatabase):
-		return tea.NewView(errorScreen("No beads database found from this directory.",
+		return fittedView(errorScreen("No beads database found from this directory.",
 			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
-			m.err))
+			m.err, sz.width), sz)
 	case m.err != nil:
-		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
+		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
 	lines := m.detailView()
 	if !m.detailOpen() {
@@ -336,10 +337,15 @@ func (m Model) View() tea.View {
 		lines = append(lines, "")
 	}
 	screen := append([]string{headingStyle.Render(m.header())}, lines...)
-	screen = append(screen, statusLineStyle.Render(m.statusLine(m.size().width)))
-	// No newline ends the last line: it would add a line below the rows the
-	// view fills and scroll the header off a full terminal.
-	return tea.NewView(strings.Join(fit(screen, m.size()), "\n"))
+	screen = append(screen, statusLineStyle.Render(m.statusLine(sz.width)))
+	return fittedView(screen, sz)
+}
+
+// fittedView returns a view of lines fitted to a terminal of size sz. No
+// newline ends the last line: it would add a line below the rows a view
+// fills and scroll the first line off a full terminal.
+func fittedView(lines []string, sz size) tea.View {
+	return tea.NewView(strings.Join(fit(lines, sz), "\n"))
 }
 
 // statusLine describes what the view shows in width columns: the repository
@@ -456,10 +462,15 @@ func rowMarker(selected bool) (marker string, style lipgloss.Style) {
 	return "  ", lipgloss.NewStyle()
 }
 
-// errorScreen renders a screen shown instead of a listing when lazybd cannot
-// show anything: what went wrong, how to fix it, bd's error and how to quit.
-func errorScreen(problem, fix string, err error) string {
-	return fmt.Sprintf("%s\n\n%s\n\n%v\n\nq quit\n", headingStyle.Render(problem), fix, err)
+// errorScreen lays out in width columns a screen shown instead of a listing
+// when lazybd cannot show anything: what went wrong, how to fix it, bd's
+// error and how to quit.
+func errorScreen(problem, fix string, err error, width int) []string {
+	lines := renderLines(headingStyle, wrap(problem, width))
+	for _, text := range []string{fix, err.Error(), "q quit"} {
+		lines = append(append(lines, ""), wrap(text, width)...)
+	}
+	return lines
 }
 
 var (
