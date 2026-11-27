@@ -31,6 +31,8 @@ type session struct {
 	quit  bool
 	// width and height are the terminal size last sent by resize; 0 until then.
 	width, height int
+	// clock is the time the application reads; it starts at launchedAt.
+	clock time.Time
 }
 
 // launch constructs the whole application around runner and runs its start-up
@@ -47,7 +49,9 @@ func launch(t *testing.T, runner bd.Runner) *session {
 // the snapshot has loaded.
 func start(t *testing.T, runner bd.Runner) (*session, tea.Cmd) {
 	t.Helper()
-	s := &session{t: t, model: app.New(context.Background(), runner, func() time.Time { return launchedAt })}
+	s := &session{t: t, clock: launchedAt}
+	// No refresh timer: tests refresh by sending the tick message.
+	s.model = app.New(context.Background(), runner, func() time.Time { return s.clock }, 0)
 	return s, s.model.Init()
 }
 

@@ -26,12 +26,20 @@ type Model struct {
 	gateway beads.Gateway
 	// now reads the clock.
 	now func() time.Time
+	// every is how often the timer reloads the snapshot, or 0 for no timer.
+	every time.Duration
 
 	snapshot beads.Snapshot
 	err      error
 	// loadedAt is when the last snapshot loaded successfully, or zero before
 	// one has.
 	loadedAt time.Time
+	// stale is set when the latest reload failed after a snapshot had
+	// loaded: the snapshot shown is the last one that loaded.
+	stale bool
+	// reloads counts the reloads requested since launch; only the result of
+	// the latest is shown.
+	reloads int
 	// repository is the name of the repository shown, or "" until bd has
 	// named it.
 	repository string
@@ -67,14 +75,20 @@ type position struct {
 }
 
 // New returns the application reading beads through runner and the time
-// through now. ctx bounds every bd call the application makes.
-func New(ctx context.Context, runner bd.Runner, now func() time.Time) Model {
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now}
+// through now, reloading the snapshot every so often; every of 0 starts no
+// timer, leaving reloads to Tick messages and the r key. ctx bounds every bd
+// call the application makes.
+func New(ctx context.Context, runner bd.Runner, now func() time.Time, every time.Duration) Model {
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every}
 }
 
-// snapshotLoaded carries the result of loading a snapshot, and when it
-// finished loading.
+// Tick is the refresh timer's message: it reloads the snapshot.
+type Tick struct{}
+
+// snapshotLoaded carries the result of loading a snapshot, which reload
+// requested it, 0 being the load at launch, and when it finished loading.
 type snapshotLoaded struct {
+	reload   int
 	snapshot beads.Snapshot
 	err      error
 	at       time.Time
@@ -86,14 +100,33 @@ type repositoryNamed struct {
 	name string
 }
 
-// Init loads the first snapshot and the repository's name.
+// Init loads the first snapshot and the repository's name, and starts the
+// refresh timer.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot, m.nameRepository)
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.nextTick())
 }
 
-func (m Model) loadSnapshot() tea.Msg {
-	snap, err := m.gateway.LoadSnapshot(m.ctx)
-	return snapshotLoaded{snapshot: snap, err: err, at: m.now()}
+// loadSnapshot returns the command loading a snapshot for the given reload.
+func (m Model) loadSnapshot(reload int) tea.Cmd {
+	return func() tea.Msg {
+		snap, err := m.gateway.LoadSnapshot(m.ctx)
+		return snapshotLoaded{reload: reload, snapshot: snap, err: err, at: m.now()}
+	}
+}
+
+// reload requests a new snapshot, superseding any reload still in flight.
+func (m Model) reload() (Model, tea.Cmd) {
+	m.reloads++
+	return m, m.loadSnapshot(m.reloads)
+}
+
+// nextTick returns the command sending the next Tick, or nil when there is no
+// timer.
+func (m Model) nextTick() tea.Cmd {
+	if m.every <= 0 {
+		return nil
+	}
+	return tea.Tick(m.every, func(time.Time) tea.Msg { return Tick{} })
 }
 
 // nameRepository reads the repository's name. Failing to read it leaves the
@@ -111,10 +144,10 @@ func (m Model) nameRepository() tea.Msg {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
-		m.snapshot, m.err = msg.snapshot, msg.err
-		if msg.err == nil {
-			m.loadedAt = msg.at
-		}
+		m = m.showSnapshot(msg)
+	case Tick:
+		m, reload := m.reload()
+		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
 		m.repository = msg.name
 	case detailLoaded:
@@ -126,6 +159,44 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.keyPress(msg)
 	}
 	return m, nil
+}
+
+// showSnapshot shows a loaded snapshot, keeping the cursor on the row it was
+// on, or on the row now in its place when that row is no longer listed. A
+// result superseded by a later reload is discarded, and a failed reload
+// keeps the last snapshot that loaded, marked stale.
+func (m Model) showSnapshot(msg snapshotLoaded) Model {
+	if msg.reload != m.reloads {
+		return m
+	}
+	if msg.err != nil && !m.loadedAt.IsZero() {
+		m.stale = true
+		return m
+	}
+	selected, ok := m.cursorEntry()
+	m.snapshot, m.err, m.stale = msg.snapshot, msg.err, false
+	if msg.err == nil {
+		m.loadedAt = msg.at
+	}
+	if !ok {
+		return m.moveTo(m.cursor)
+	}
+	return m.moveToEntry(selected, m.cursor)
+}
+
+// moveToEntry puts the cursor on entry's row in the current listing, or on
+// the row at index when entry is not listed.
+func (m Model) moveToEntry(entry tree.Entry, index int) Model {
+	if i := slices.IndexFunc(m.listing(), func(e tree.Entry) bool { return sameEntry(e, entry) }); i >= 0 {
+		index = i
+	}
+	return m.moveTo(index)
+}
+
+// sameEntry reports whether a and b are the same row: the same Issue, or
+// both the No-epic Issues entry.
+func sameEntry(a, b tree.Entry) bool {
+	return a.NoEpic == b.NoEpic && a.Issue.ID == b.Issue.ID
 }
 
 // keyPress handles a key press: the open overlay takes it, then q, ctrl+c
@@ -144,6 +215,8 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "?":
 		m.overlay = helpOverlay{}
 		return m, nil
+	case "r":
+		return m.reload()
 	}
 	if m.detailOpen() {
 		return m.detailKey(p), nil
@@ -240,7 +313,8 @@ func (m Model) goUp() Model {
 	up := m.path[len(m.path)-1]
 	m.path = m.path[:len(m.path)-1]
 	m.position = up.position
-	return m
+	// Reloads since drilling in may have moved the row drilled into.
+	return m.moveToEntry(up.entry, up.cursor)
 }
 
 // listing returns the current listing's rows.
@@ -355,12 +429,15 @@ func fittedView(lines []string, sz size) tea.View {
 
 // statusLine describes what the view shows in width columns: the repository
 // and the active filters on the left, and when the snapshot shown was loaded
-// on the right. When they do not all fit, the left part is cut so the load
-// time stays whole.
+// on the right, marked stale when the latest reload failed. When they do not
+// all fit, the left part is cut so the load time stays whole.
 func (m Model) statusLine(width int) string {
 	loaded := "loading…"
 	if !m.loadedAt.IsZero() {
 		loaded = "loaded " + m.loadedAt.Format(time.TimeOnly)
+	}
+	if m.stale {
+		loaded = "stale · " + loaded
 	}
 	var parts []string
 	if m.repository != "" {
