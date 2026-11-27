@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -435,6 +436,18 @@ func (g Gateway) Assign(ctx context.Context, id, assignee string) error {
 // Assign's.
 func (g Gateway) Unassign(ctx context.Context, id string) error {
 	return g.Assign(ctx, id, "")
+}
+
+// SetStatus sets the status of the Issue with id to status, one the
+// repository offers. Its outcomes are Assign's.
+func (g Gateway) SetStatus(ctx context.Context, id, status string) error {
+	return g.write(ctx, "update", id, "--status", status)
+}
+
+// SetPriority sets the priority of the Issue with id, from 0, the most
+// urgent, to 4. Its outcomes are Assign's.
+func (g Gateway) SetPriority(ctx context.Context, id string, priority int) error {
+	return g.write(ctx, "update", id, "--priority", strconv.Itoa(priority))
 }
 
 // Close closes the Issue with id, recording reason as why when it is not

@@ -305,6 +305,10 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	case "a":
 		return m.toggleAssignedToMe()
+	case "t":
+		m = m.openStatusSetter()
+	case "p":
+		m = m.openPriorityPrompt()
 	case "d":
 		return m.closeOrReopen()
 	case "A":
