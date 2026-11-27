@@ -10,7 +10,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,9 +32,27 @@ func main() {
 
 	// An empty Dir runs bd in the launch directory, so bd finds the
 	// repository's database from there as it does on the command line.
-	model := app.New(ctx, bd.Exec{}, time.Now, refreshEvery)
+	model := app.New(ctx, bd.Exec{}, time.Now, refreshEvery, agentDirs(ctx)...)
 	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazybd:", err)
 		os.Exit(1)
 	}
+}
+
+// agentDirs returns the Claude Code agent definition directories the agent
+// catalogue is read from: the user-level one, under $CLAUDE_CONFIG_DIR or
+// else ~/.claude, then the repository-level one, under the root of the git
+// repository lazybd is launched in, or else the launch directory.
+func agentDirs(ctx context.Context) []string {
+	var dirs []string
+	if config := os.Getenv("CLAUDE_CONFIG_DIR"); config != "" {
+		dirs = append(dirs, filepath.Join(config, "agents"))
+	} else if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".claude", "agents"))
+	}
+	root := "."
+	if out, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output(); err == nil {
+		root = strings.TrimSpace(string(out))
+	}
+	return append(dirs, filepath.Join(root, ".claude", "agents"))
 }

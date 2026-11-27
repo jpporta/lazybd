@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/jpporta/lazybd/internal/agents"
 	"github.com/jpporta/lazybd/internal/beads"
 )
 
@@ -155,7 +156,7 @@ func detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
 	plain := lipgloss.NewStyle()
 	blocks := [][]string{
 		renderLines(headingStyle, wrap(d.Title, width)),
-		sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain)),
+		sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, agents.Catalogue{}, plain)),
 	}
 
 	section := func(heading string, body [][]string) {

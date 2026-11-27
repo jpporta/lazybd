@@ -35,23 +35,23 @@ type session struct {
 	clock time.Time
 }
 
-// launch constructs the whole application around runner and runs its start-up
-// commands to completion.
-func launch(t *testing.T, runner bd.Runner) *session {
+// launch constructs the whole application around runner, reading Agents
+// from agentDirs, and runs its start-up commands to completion.
+func launch(t *testing.T, runner bd.Runner, agentDirs ...string) *session {
 	t.Helper()
-	s, startup := start(t, runner)
+	s, startup := start(t, runner, agentDirs...)
 	s.run(startup)
 	return s
 }
 
-// start constructs the whole application around runner and returns its
-// start-up commands without running them, so a test can press keys before
-// the snapshot has loaded.
-func start(t *testing.T, runner bd.Runner) (*session, tea.Cmd) {
+// start constructs the whole application around runner, reading Agents from
+// agentDirs, and returns its start-up commands without running them, so a
+// test can press keys before the snapshot has loaded.
+func start(t *testing.T, runner bd.Runner, agentDirs ...string) (*session, tea.Cmd) {
 	t.Helper()
 	s := &session{t: t, clock: launchedAt}
 	// No refresh timer: tests refresh by sending the tick message.
-	s.model = app.New(context.Background(), runner, func() time.Time { return s.clock }, 0)
+	s.model = app.New(context.Background(), runner, func() time.Time { return s.clock }, 0, agentDirs...)
 	return s, s.model.Init()
 }
 
