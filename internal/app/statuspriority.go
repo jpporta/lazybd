@@ -3,43 +3,31 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
-
-// actedOn returns the id of the Issue under the cursor, which actions
-// change, and false on the No-epic Issues entry or an empty listing, where
-// there is no Issue to act on.
-func (m Model) actedOn() (string, bool) {
-	entry, ok := m.cursorEntry()
-	if !ok || entry.NoEpic {
-		return "", false
-	}
-	return entry.Issue.ID, true
-}
 
 // openStatusSetter opens the status menu for the Issue under the cursor,
 // its cursor on the Issue's status. Picking a status sets it at once.
 func (m Model) openStatusSetter() Model {
-	id, ok := m.actedOn()
+	issue, ok := m.actedOn()
 	if !ok {
 		return m
 	}
-	entry, _ := m.cursorEntry()
+	id := issue.ID
 	menu := statusMenu{title: "Set the status of " + id, statuses: m.snapshot.Statuses, pick: func(status string) tea.Cmd {
 		return m.write(fmt.Sprintf("%s status set to %s", id, status), func(ctx context.Context) error {
 			return m.gateway.SetStatus(ctx, id, status)
 		})
 	}}
-	m.overlay = menu.at(entry.Issue.Status)
+	m.overlay = menu.at(issue.Status)
 	return m
 }
 
 // openPriorityPrompt asks for the priority of the Issue under the cursor.
 func (m Model) openPriorityPrompt() Model {
-	if id, ok := m.actedOn(); ok {
+	if issue, ok := m.actedOn(); ok {
+		id := issue.ID
 		m.overlay = priorityPrompt{id: id, set: func(priority int) tea.Cmd {
 			return m.write(fmt.Sprintf("%s priority set to P%d", id, priority), func(ctx context.Context) error {
 				return m.gateway.SetPriority(ctx, id, priority)
@@ -64,8 +52,6 @@ func (p priorityPrompt) update(k press, _ size) (overlay, tea.Cmd) {
 }
 
 func (p priorityPrompt) view(sz size) string {
-	inner := max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
-	lines := wrap(fmt.Sprintf("Priority of %s: 0-4, 0 most urgent", p.id), inner)
-	lines = append(renderLines(headingStyle, lines), ansi.Truncate("Esc cancels", inner, "…"))
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+	lines := renderLines(headingStyle, wrap(fmt.Sprintf("Priority of %s: 0-4, 0 most urgent", p.id), innerWidth(sz)))
+	return boxed(sz, append(lines, "Esc cancels")...)
 }

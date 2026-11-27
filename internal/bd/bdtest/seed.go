@@ -6,10 +6,12 @@ package bdtest
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jpporta/lazybd/internal/bd"
@@ -48,14 +50,86 @@ func NoDatabase(t testing.TB) string {
 // Seed creates a fresh seeded database in a temporary directory removed when
 // the test ends, and returns that directory. It skips the test under -short or
 // when bd is not installed.
+//
+// Running the seed script takes many seconds, so the first Seed in a test
+// binary runs it once into a template directory, and every Seed copies that
+// template, git repository and .beads alike. bd keeps no absolute path in
+// either, so each copy is a database of its own. TestMain removes the
+// template through RemoveSeedTemplate.
 func Seed(t testing.TB) string {
 	t.Helper()
 	skipWithoutRealBd(t)
+	seedOnce.Do(func() {
+		seedTemplate.dir, seedTemplate.err = os.MkdirTemp("", "lazybd-seed-template-")
+		if seedTemplate.err == nil {
+			_, seedTemplate.err = SeedInto(context.Background(), filepath.Join(seedTemplate.dir, "seed"))
+		}
+	})
+	if seedTemplate.err != nil {
+		t.Fatal(seedTemplate.err)
+	}
 	dir := filepath.Join(t.TempDir(), "seed")
-	if _, err := SeedInto(context.Background(), dir); err != nil {
-		t.Fatal(err)
+	if err := copyTree(dir, filepath.Join(seedTemplate.dir, "seed")); err != nil {
+		t.Fatalf("copying the seeded database: %v", err)
 	}
 	return dir
+}
+
+// copyTree copies the directory src to dst, which must not exist, keeping
+// every file's and directory's permissions: bd warns when .beads is readable
+// by others, and that warning would change its output.
+func copyTree(dst, src string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir():
+			if err := os.Mkdir(to, 0o700); err != nil {
+				return err
+			}
+			// Set after creating, so the umask does not apply.
+			return os.Chmod(to, info.Mode().Perm())
+		case info.Mode().IsRegular():
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(to, data, 0o600); err != nil {
+				return err
+			}
+			return os.Chmod(to, info.Mode().Perm())
+		}
+		return fmt.Errorf("copying %s: not a regular file or directory", path)
+	})
+}
+
+var (
+	seedOnce sync.Once
+	// seedTemplate is the directory holding the seeded database Seed copies,
+	// in its subdirectory "seed", or why it could not be created.
+	seedTemplate struct {
+		dir string
+		err error
+	}
+)
+
+// RemoveSeedTemplate removes the template Seed copies, if a Seed in this test
+// binary created one. A package whose tests call Seed calls it from TestMain
+// once its tests have run.
+func RemoveSeedTemplate() {
+	if seedTemplate.dir != "" {
+		_ = os.RemoveAll(seedTemplate.dir)
+	}
 }
 
 // skipWithoutRealBd skips the test under -short, since running the real bd is

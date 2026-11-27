@@ -2,10 +2,8 @@ package app
 
 import (
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // binding is one line of the help overlay: a key and what it does.
@@ -81,20 +79,13 @@ func (h helpOverlay) view(sz size) string {
 	}
 	offset := clampHelpOffset(h.offset, rows)
 	shown := helpLines[offset:min(offset+rows, len(helpLines))]
-	// inner is the columns left inside the box's border and padding.
-	inner := max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
-	lines := []string{ansi.Truncate(headingStyle.Render(title), inner, "…")}
-	for _, l := range shown {
-		lines = append(lines, ansi.Truncate(l, inner, "…"))
-	}
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+	return boxed(sz, append([]string{headingStyle.Render(title)}, shown...)...)
 }
 
 // helpRows returns how many lines of helpLines the help box shows in a
-// terminal of size sz: the rows left below its border and title. It is at
-// least one.
+// terminal of size sz: the rows left below its border and title.
 func helpRows(sz size) int {
-	return max(sz.height-3, 1)
+	return boxRows(sz, 1)
 }
 
 // clampHelpOffset returns offset, or the nearest offset that shows rows

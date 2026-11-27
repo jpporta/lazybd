@@ -144,6 +144,31 @@ func TestTypingInThePickerNarrowsItByFuzzyMatch(t *testing.T) {
 	}
 }
 
+func TestUnassignedStaysInThePickerOnlyWhileTheTypedTextBeginsIt(t *testing.T) {
+	tests := []struct {
+		typed string
+		want  []string
+	}{
+		{typed: "UNA", want: []string{"unassigned"}},
+		// "sid" fuzzy-matches unassigned but does not begin it, and matches
+		// no name, so Enter assigns it as typed rather than unassigning.
+		{typed: "sid", want: []string{`Enter assigns "sid"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typed, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+			s.resize(80, 20)
+			s.press("A")
+
+			s.press(tt.typed)
+
+			if got := s.pickerEntries(); !slices.Equal(got, tt.want) {
+				t.Errorf("after typing %q the picker lists\n%q\nwant\n%q\nscreen:\n%s", tt.typed, got, tt.want, s.screen())
+			}
+		})
+	}
+}
+
 func TestEscClosesThePickerWithoutAWrite(t *testing.T) {
 	replay := bdtest.SeededReplay(t)
 	s := launch(t, replay, agentDir(t, "go-backend-engineer"))
@@ -199,6 +224,8 @@ func TestEnterInThePickerAssigns(t *testing.T) {
 		// seed-c is assigned to Riley Reviewer and labelled.
 		{name: "the highlighted person", keys: "jl", id: "seed-c", typed: "dana", want: bdtest.MeName},
 		{name: "the typed text when nothing matches", keys: "ljlj", id: "seed-a.2.2", typed: "Quinn Q", want: "Quinn Q"},
+		// "Sid" fuzzy-matches only unassigned, which it does not begin.
+		{name: "the typed text when only unassigned fuzzy-matches it", keys: "ljlj", id: "seed-a.2.2", typed: "Sid", want: "Sid"},
 		// seed-a.1 is assigned to Me.
 		{name: "no one when unassigned is highlighted", keys: "l", id: "seed-a.1", typed: "", want: ""},
 	}

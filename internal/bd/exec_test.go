@@ -3,6 +3,7 @@ package bd_test
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,12 @@ import (
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	bdtest.RemoveSeedTemplate()
+	os.Exit(code)
+}
 
 func TestExecRunsBdInTheGivenDirectory(t *testing.T) {
 	dir := bdtest.Seed(t)

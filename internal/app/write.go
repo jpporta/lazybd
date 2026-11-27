@@ -93,21 +93,40 @@ var failureStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 // other Assignee, or unassigns it when it is assigned to Me already. It does
 // nothing on the No-epic Issues entry, which is not an Issue.
 func (m Model) toggleAssignedToMe() (Model, tea.Cmd) {
-	entry, ok := m.cursorEntry()
-	if !ok || entry.NoEpic {
+	issue, ok := m.actedOn()
+	if !ok {
 		return m, nil
 	}
 	me := m.filter.Me
 	if me == "" {
 		return m.say(message{text: "lazybd does not know who Me is: bd has not named its identity", failed: true}), nil
 	}
-	id := entry.Issue.ID
-	if entry.Issue.Assignee == me {
-		return m, m.write(id+" unassigned", func(ctx context.Context) error {
+	if issue.Assignee == me {
+		return m, m.setAssignee(issue.ID, "")
+	}
+	return m, m.setAssignee(issue.ID, me)
+}
+
+// setAssignee returns the write assigning the Issue with id to name, or
+// unassigning it when name is "".
+func (m Model) setAssignee(id, name string) tea.Cmd {
+	if name == "" {
+		return m.write(id+" unassigned", func(ctx context.Context) error {
 			return m.gateway.Unassign(ctx, id)
 		})
 	}
-	return m, m.write(fmt.Sprintf("%s assigned to %s", id, me), func(ctx context.Context) error {
-		return m.gateway.Assign(ctx, id, me)
+	return m.write(fmt.Sprintf("%s assigned to %s", id, name), func(ctx context.Context) error {
+		return m.gateway.Assign(ctx, id, name)
 	})
+}
+
+// actedOn returns the Issue under the cursor, which actions change, and
+// false on the No-epic Issues entry or an empty listing, where there is no
+// Issue to act on.
+func (m Model) actedOn() (beads.Issue, bool) {
+	entry, ok := m.cursorEntry()
+	if !ok || entry.NoEpic {
+		return beads.Issue{}, false
+	}
+	return entry.Issue, true
 }
