@@ -64,6 +64,34 @@ func TestReplayFailsTheTestWhenACommandHasNoRecording(t *testing.T) {
 	}
 }
 
+func TestReplayInReversedOrderReversesEveryJSONArrayItServes(t *testing.T) {
+	t.Setenv(bdtest.ReverseOrderEnv, "1")
+	recs := []bdtest.Recording{
+		{Args: []string{"list", "--json"}, Result: bd.Result{Stdout: []byte(`[{"id":"x-1","labels":["a","b"]},{"id":"x-2","labels":[]}]`)}},
+		{Args: []string{"show", "x-9"}, Result: bd.Result{Stdout: []byte("not json [1,2]\n"), Stderr: []byte("Error: [x]\n"), ExitCode: 1}},
+	}
+	replay := bdtest.NewReplay(t, recs)
+
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"list", "--json"}, want: `[{"id":"x-2","labels":[]},{"id":"x-1","labels":["b","a"]}]`},
+		{args: []string{"show", "x-9"}, want: "not json [1,2]\n"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			got, err := replay.Run(context.Background(), tt.args...)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if string(got.Stdout) != tt.want {
+				t.Errorf("Run(%v) stdout = %s, want %s", tt.args, got.Stdout, tt.want)
+			}
+		})
+	}
+}
+
 // sameResult reports whether two results carry the same output and exit
 // status, treating nil and empty output alike.
 func sameResult(a, b bd.Result) bool {
