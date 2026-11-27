@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
@@ -22,9 +24,17 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
+	// now reads the clock.
+	now func() time.Time
 
 	snapshot beads.Snapshot
 	err      error
+	// loadedAt is when the last snapshot loaded successfully, or zero before
+	// one has.
+	loadedAt time.Time
+	// repository is the name of the repository shown, or "" until bd has
+	// named it.
+	repository string
 	// path holds the listings above the current one, the top level first,
 	// each with the entry drilled into from it and where it was left.
 	path []level
@@ -56,26 +66,45 @@ type position struct {
 	cursor, offset int
 }
 
-// New returns the application reading beads through runner. ctx bounds every
-// bd call the application makes.
-func New(ctx context.Context, runner bd.Runner) Model {
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner)}
+// New returns the application reading beads through runner and the time
+// through now. ctx bounds every bd call the application makes.
+func New(ctx context.Context, runner bd.Runner, now func() time.Time) Model {
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now}
 }
 
-// snapshotLoaded carries the result of loading a snapshot.
+// snapshotLoaded carries the result of loading a snapshot, and when it
+// finished loading.
 type snapshotLoaded struct {
 	snapshot beads.Snapshot
 	err      error
+	at       time.Time
 }
 
-// Init loads the first snapshot.
+// repositoryNamed carries the repository's name, or "" when bd could not
+// name it.
+type repositoryNamed struct {
+	name string
+}
+
+// Init loads the first snapshot and the repository's name.
 func (m Model) Init() tea.Cmd {
-	return m.loadSnapshot
+	return tea.Batch(m.loadSnapshot, m.nameRepository)
 }
 
 func (m Model) loadSnapshot() tea.Msg {
 	snap, err := m.gateway.LoadSnapshot(m.ctx)
-	return snapshotLoaded{snapshot: snap, err: err}
+	return snapshotLoaded{snapshot: snap, err: err, at: m.now()}
+}
+
+// nameRepository reads the repository's name. Failing to read it leaves the
+// status line without one: a snapshot that fails to load says why on its
+// own screen.
+func (m Model) nameRepository() tea.Msg {
+	name, err := m.gateway.Repository(m.ctx)
+	if err != nil {
+		return repositoryNamed{}
+	}
+	return repositoryNamed{name: name}
 }
 
 // Update applies msg to the model.
@@ -83,6 +112,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m.snapshot, m.err = msg.snapshot, msg.err
+		if msg.err == nil {
+			m.loadedAt = msg.at
+		}
+	case repositoryNamed:
+		m.repository = msg.name
 	case detailLoaded:
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
@@ -221,15 +255,25 @@ func (m Model) cursorEntry() (tree.Entry, bool) {
 	return rows[m.cursor], true
 }
 
-// pageHeight returns how many rows a view shows below its header. Until the
-// terminal reports its size, that is for a terminal defaultHeight rows tall.
-// It is at least one row.
+// pageHeight returns how many rows a view shows between its header and the
+// status line. Until the terminal reports its size, that is for a terminal
+// defaultHeight rows tall. It is at least one row.
 func (m Model) pageHeight() int {
-	height := m.height
-	if height == 0 {
-		height = defaultHeight
+	return max(m.size().height-2, 1)
+}
+
+// size returns the terminal's size, or defaultWidth by defaultHeight until
+// the terminal reports it.
+func (m Model) size() size {
+	if m.width == 0 || m.height == 0 {
+		return size{width: defaultWidth, height: defaultHeight}
 	}
-	return max(height-1, 1)
+	return size{width: m.width, height: m.height}
+}
+
+// size is a terminal's size in columns and rows.
+type size struct {
+	width, height int
 }
 
 // halfPage returns half the rows a view shows, and at least one.
@@ -291,9 +335,46 @@ func (m Model) View() tea.View {
 	if !m.detailOpen() {
 		lines = m.listingView()
 	}
+	// Blank rows push the status line down to the terminal's last row.
+	for len(lines) < m.pageHeight() {
+		lines = append(lines, "")
+	}
+	screen := append([]string{headingStyle.Render(m.header())}, lines...)
+	screen = append(screen, statusLineStyle.Render(m.statusLine()))
 	// No newline ends the last line: it would add a line below the rows the
 	// view fills and scroll the header off a full terminal.
-	return tea.NewView(strings.Join(append([]string{headingStyle.Render(m.header())}, lines...), "\n"))
+	return tea.NewView(strings.Join(fit(screen, m.size().width), "\n"))
+}
+
+// statusLine describes what the view shows: the repository, the active
+// filters, and when the snapshot shown was loaded.
+func (m Model) statusLine() string {
+	loaded := "loading…"
+	if !m.loadedAt.IsZero() {
+		loaded = "loaded " + m.loadedAt.Format(time.TimeOnly)
+	}
+	var parts []string
+	if m.repository != "" {
+		parts = append(parts, m.repository)
+	}
+	parts = append(parts, strings.Join(m.activeFilters(), ", "), loaded)
+	return strings.Join(parts, " · ")
+}
+
+// activeFilters names each filter narrowing the view. Closed Issues are
+// always hidden for now, so that is the only one.
+func (m Model) activeFilters() []string {
+	return []string{"Closed hidden"}
+}
+
+// fit cuts every line to width columns, marking a cut line with an ellipsis,
+// so that no line wraps in the terminal.
+func fit(lines []string, width int) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = ansi.Truncate(l, width, "…")
+	}
+	return out
 }
 
 // listingView renders the current listing's rows that fit below the header.
@@ -334,6 +415,7 @@ func errorScreen(problem, fix string, err error) string {
 
 var (
 	headingStyle    = lipgloss.NewStyle().Bold(true)
+	statusLineStyle = lipgloss.NewStyle().Faint(true)
 	selectedStyle   = lipgloss.NewStyle().Bold(true).Reverse(true)
 	unassignedStyle = lipgloss.NewStyle().Faint(true).Italic(true)
 	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)

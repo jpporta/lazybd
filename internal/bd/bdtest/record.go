@@ -18,6 +18,7 @@ var RecordedCommands = append([][]string{
 	{"list", "--all", "--json", "-n", "0"},
 	{"ready", "--json", "-n", "0"},
 	{"statuses", "--json"},
+	{"where", "--json"},
 }, showCommands(append(slices.Clone(seededIDs), "seed-nope"))...)
 
 // NoDatabaseCommands are the bd commands whose output in a directory with no
@@ -26,6 +27,7 @@ var RecordedCommands = append([][]string{
 var NoDatabaseCommands = [][]string{
 	{"list", "--all", "--json", "-n", "0"},
 	{"statuses", "--json"},
+	{"where", "--json"},
 }
 
 // seededIDs are the ids of every Issue in the seeded database, in the order

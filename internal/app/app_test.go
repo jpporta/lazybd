@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -49,7 +50,7 @@ func launch(t *testing.T, runner bd.Runner) *session {
 // the snapshot has loaded.
 func start(t *testing.T, runner bd.Runner) (*session, tea.Cmd) {
 	t.Helper()
-	s := &session{t: t, model: app.New(context.Background(), runner)}
+	s := &session{t: t, model: app.New(context.Background(), runner, func() time.Time { return launchedAt })}
 	return s, s.model.Init()
 }
 
@@ -124,14 +125,15 @@ func (s *session) header() string {
 	return ""
 }
 
-// body returns the screen's lines below the header: a listing's rows, or a
-// detail page's lines.
+// body returns the screen's lines between the header and the status line: a
+// listing's rows, or a detail page's lines, followed by any blank rows that
+// keep the status line on the terminal's last row.
 func (s *session) body() []string {
 	lines := strings.Split(strings.TrimRight(s.screen(), "\n"), "\n")
-	if len(lines) == 0 {
+	if len(lines) < 2 {
 		return nil
 	}
-	return lines[1:]
+	return lines[1 : len(lines)-1]
 }
 
 // bodyLine returns the line below the header that contains text, or "" when

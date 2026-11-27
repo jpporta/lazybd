@@ -49,20 +49,20 @@ func TestMovingTheCursorInAListing(t *testing.T) {
 func TestCtrlDAndCtrlUMoveTheCursorHalfAPage(t *testing.T) {
 	tests := []struct {
 		name string
-		// height is the terminal's height. A listing shows height-1 rows
-		// below its header.
+		// height is the terminal's height. A listing shows height-2 rows
+		// between its header and the status line.
 		height   int
 		keys     string
 		ctrl     string
 		selected string
 	}{
-		{name: "ctrl-d moves down half of a 2-row page", height: 3, keys: "l", ctrl: "d", selected: "seed-a.2 "},
-		{name: "ctrl-d moves down half of a 4-row page", height: 5, keys: "l", ctrl: "d", selected: "seed-a.4 "},
-		{name: "ctrl-d again moves down another half page", height: 3, keys: "l", ctrl: "dd", selected: "seed-a.4 "},
-		{name: "ctrl-d stops at the last row", height: 3, keys: "l", ctrl: "ddd", selected: "seed-a.4 "},
-		{name: "ctrl-u moves up half a page", height: 3, keys: "lG", ctrl: "u", selected: "seed-a.2 "},
-		{name: "ctrl-u stops at the first row", height: 3, keys: "lj", ctrl: "uu", selected: "seed-a.1 "},
-		{name: "ctrl-d moves in the top-level listing", height: 3, keys: "", ctrl: "d", selected: "(no epic)"},
+		{name: "ctrl-d moves down half of a 2-row page", height: 4, keys: "l", ctrl: "d", selected: "seed-a.2 "},
+		{name: "ctrl-d moves down half of a 4-row page", height: 6, keys: "l", ctrl: "d", selected: "seed-a.4 "},
+		{name: "ctrl-d again moves down another half page", height: 4, keys: "l", ctrl: "dd", selected: "seed-a.4 "},
+		{name: "ctrl-d stops at the last row", height: 4, keys: "l", ctrl: "ddd", selected: "seed-a.4 "},
+		{name: "ctrl-u moves up half a page", height: 4, keys: "lG", ctrl: "u", selected: "seed-a.2 "},
+		{name: "ctrl-u stops at the first row", height: 4, keys: "lj", ctrl: "uu", selected: "seed-a.1 "},
+		{name: "ctrl-d moves in the top-level listing", height: 4, keys: "", ctrl: "d", selected: "(no epic)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,8 +83,8 @@ func TestCtrlDAndCtrlUMoveTheCursorHalfAPage(t *testing.T) {
 
 func TestAListingTallerThanTheTerminalKeepsTheCursorInView(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
-	// Two rows of seed-a's three fit below the header.
-	s.resize(120, 3)
+	// Two rows of seed-a's three fit between the header and the status line.
+	s.resize(120, 4)
 
 	s.press("lG")
 	if got, want := s.listed(), []string{"seed-a.2 ›", "seed-a.4 ›"}; !slices.Equal(got, want) {
