@@ -21,7 +21,8 @@
 #   seed-a.4.1      task, open
 #   seed-b      Top-level Epic, Closed, with only Closed Children
 #   seed-b.1      task, Closed
-#   seed-b.2      task, Closed
+#   seed-b.2      task, Closed through the custom status "shipped", whose
+#                 category is done
 #   seed-c      No-epic bug assigned to the person "Riley Reviewer", labelled,
 #               with an external reference, notes and comments; blocks seed-d
 #   seed-d      No-epic chore, unassigned, blocked by seed-c, with a
@@ -67,6 +68,8 @@ case "$(bd where)" in
 	exit 1
 	;;
 esac
+
+bd config set status.custom "shipped:done" >/dev/null
 
 create() { bd create --silent "$@" >/dev/null; }
 
@@ -123,7 +126,8 @@ bd comments add seed-c "Reproduced on an iPhone SE." >/dev/null
 
 bd close seed-a.3 --reason "Coupons moved to the cart." >/dev/null
 bd close seed-a.4 --force --reason "Copy audited; translation tracked below." >/dev/null
-bd close seed-b.1 seed-b.2 >/dev/null
-bd close seed-b --reason "Tour shipped." >/dev/null
+bd close seed-b.1 >/dev/null
+bd update seed-b.2 --status shipped >/dev/null
+bd close seed-b --force --reason "Tour shipped." >/dev/null
 
 echo "$dir"
