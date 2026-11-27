@@ -36,11 +36,23 @@ type Filter struct {
 	// Text, when not empty, shows only the Issues whose id or title contains
 	// it, ignoring case.
 	Text string
+	// Ready shows only Ready Issues.
+	Ready bool
+	// Mine shows only the Issues assigned to Me; none while Me is "".
+	Mine bool
+	// Me is the exact Assignee string Mine compares against.
+	Me string
+	// Status, when not empty, shows only the Issues with that status.
+	Status string
 }
 
 // passes reports whether issue passes every part of f.
 func (f Filter) passes(issue beads.Issue) bool {
-	if issue.Closed && !f.ShowClosed {
+	switch {
+	case issue.Closed && !f.ShowClosed,
+		f.Ready && !issue.Ready,
+		f.Mine && (f.Me == "" || issue.Assignee != f.Me),
+		f.Status != "" && issue.Status != f.Status:
 		return false
 	}
 	text := strings.ToLower(f.Text)

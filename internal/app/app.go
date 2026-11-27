@@ -104,10 +104,25 @@ type repositoryNamed struct {
 	name string
 }
 
-// Init loads the first snapshot and the repository's name, and starts the
-// refresh timer.
+// meIdentified carries Me, or "" when bd could not name it.
+type meIdentified struct {
+	name string
+}
+
+// Init loads the first snapshot, the repository's name and who Me is, and
+// starts the refresh timer.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.nextTick())
+}
+
+// identifyMe reads who Me is. Failing to read it leaves Me unknown, so that
+// showing only Issues assigned to Me shows none.
+func (m Model) identifyMe() tea.Msg {
+	name, err := m.gateway.Me(m.ctx)
+	if err != nil {
+		return meIdentified{}
+	}
+	return meIdentified{name: name}
 }
 
 // loadSnapshot returns the command loading a snapshot for the given reload.
@@ -154,6 +169,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
 		m.repository = msg.name
+	case meIdentified:
+		m = m.refilter(func(f *tree.Filter) { f.Me = msg.name })
+	case statusPicked:
+		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
 	case detailLoaded:
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
@@ -255,6 +274,12 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
+	case "R":
+		m = m.refilter(func(f *tree.Filter) { f.Ready = !f.Ready })
+	case "m":
+		m = m.refilter(func(f *tree.Filter) { f.Mine = !f.Mine })
+	case "f":
+		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
 	case "/":
 		m.typing = true
 	case "esc":
@@ -509,6 +534,15 @@ func (m Model) activeFilters() []string {
 	var names []string
 	if !m.filter.ShowClosed {
 		names = append(names, "Closed hidden")
+	}
+	if m.filter.Ready {
+		names = append(names, "Ready only")
+	}
+	if m.filter.Mine {
+		names = append(names, "assigned to Me")
+	}
+	if m.filter.Status != "" {
+		names = append(names, "status "+m.filter.Status)
 	}
 	switch {
 	case m.typing:
