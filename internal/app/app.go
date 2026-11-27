@@ -36,6 +36,8 @@ type Model struct {
 	overlay overlay
 	// detail is what the detail pane shows.
 	detail detailState
+	// markdown renders markdown at the detail pane's current width.
+	markdown markdownRenderer
 }
 
 // focus is the pane that j and k act on.
@@ -86,7 +88,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		gg := m.pendingG && msg.String() == "g"
 		m.pendingG = msg.String() == "g" && !gg
-		if next, handled := m.detailKey(msg); handled {
+		if next, handled := m.detailKey(msg.String(), gg); handled {
 			return next, nil
 		}
 		switch msg.String() {
@@ -117,44 +119,66 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m.followSelection()
 }
 
-// move moves the selection in the focused pane by delta, staying within the
+// move moves the selection in the list pane by delta, staying within the
 // pane.
 func (m Model) move(delta int) Model {
-	if m.focus == epicsPane {
-		return m.moveTo(m.selectedEpic + delta)
-	}
-	return m.moveTo(m.selectedIssue + delta)
+	_, selected := m.list()
+	return m.moveTo(*selected + delta)
 }
 
-// moveTo selects the entry at index in the focused pane, or the nearest end
-// when index is outside it. A new Epics pane selection starts the Issues pane
-// at its first row.
+// moveTo selects the entry at index in the list pane, or the nearest end when
+// index is outside it. A new Epics pane selection starts the Issues pane at
+// its first row.
 func (m Model) moveTo(index int) Model {
+	epic := m.selectedEpic
+	ids, selected := m.list()
 	// The outer max keeps the selection on the first entry while the pane is
 	// empty, as it is before the snapshot loads.
-	switch m.focus {
-	case epicsPane:
-		m.selectedEpic = max(min(index, len(m.epics())-1), 0)
+	*selected = max(min(index, len(ids)-1), 0)
+	if m.selectedEpic != epic {
 		m.selectedIssue = 0
-	case issuesPane:
-		m.selectedIssue = max(min(index, len(m.issues())-1), 0)
 	}
 	return m
 }
 
-// halfPage returns half the number of rows a pane shows in the terminal: its
-// height less the pane's top border, heading and bottom border. It is at
-// least one row, as it is before lazybd learns the terminal's size.
-func (m Model) halfPage() int {
-	return max((m.height-3)/2, 1)
+// list returns the list pane the selection is in, which is the Epics pane
+// while it is focused and the Issues pane otherwise: for each of its entries
+// the id of the Issue whose detail it shows, "" for "(no epic)", and a
+// pointer to its selected index.
+func (m *Model) list() (ids []string, selected *int) {
+	if m.focus == epicsPane {
+		for _, entry := range m.epics() {
+			ids = append(ids, entry.Epic.ID)
+		}
+		return ids, &m.selectedEpic
+	}
+	for _, row := range m.issues() {
+		ids = append(ids, row.Issue.ID)
+	}
+	return ids, &m.selectedIssue
 }
 
-// paneLength returns the number of entries in the focused pane.
+// paneLength returns the number of entries in the list pane.
 func (m Model) paneLength() int {
-	if m.focus == epicsPane {
-		return len(m.epics())
+	ids, _ := m.list()
+	return len(ids)
+}
+
+// paneRows returns how many rows a pane shows below its heading: the
+// terminal's height less the pane's top border, heading and bottom border.
+// Until the terminal reports its size, that is the height of a terminal
+// defaultHeight rows tall. It is at least one row.
+func (m Model) paneRows() int {
+	height := m.height
+	if height == 0 {
+		height = defaultHeight
 	}
-	return len(m.issues())
+	return max(height-3, 1)
+}
+
+// halfPage returns half the rows a pane shows, and at least one.
+func (m Model) halfPage() int {
+	return max(m.paneRows()/2, 1)
 }
 
 // epics returns the Epics pane's entries.
@@ -205,7 +229,7 @@ func (m Model) View() tea.View {
 	// heading line, the rows, and the top and bottom borders.
 	height := 1 + max(len(epicLines), len(issueLines), m.detailShown()) + 2
 	if m.detail.zoomed {
-		return tea.NewView(m.detailView(m.detailRows()+3) + "\n")
+		return tea.NewView(m.detailView(m.paneRows()+3) + "\n")
 	}
 	return tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top,
 		pane("Epics", epicLines, height, m.focus == epicsPane),
@@ -265,21 +289,32 @@ var statusColours = map[string]string{
 // symbol, id, title, priority and Assignee, with every part styled from base.
 func issueLine(row tree.Row, base lipgloss.Style) string {
 	issue := row.Issue
-	symbol, symbolStyle := issue.StatusIcon, base
+	symbol := issue.StatusIcon
 	if symbol == "" {
 		symbol = "?"
 	}
-	if colour, ok := statusColours[issue.Status]; ok {
-		symbolStyle = base.Foreground(lipgloss.Color(colour))
-	}
-	assignee := base.Render(issue.Assignee)
-	if issue.Assignee == "" {
-		assignee = base.Inherit(unassignedStyle).Render("unassigned")
-	}
 	return base.Render(strings.Repeat("  ", row.Depth)) +
-		symbolStyle.Render(symbol) +
+		statusStyle(issue.Status, base).Render(symbol) +
 		base.Render(fmt.Sprintf(" %s  %s  P%d  ", issue.ID, issue.Title, issue.Priority)) +
-		assignee
+		assigneeText(issue.Assignee, base)
+}
+
+// statusStyle returns base in status's colour, or base itself for a custom
+// status.
+func statusStyle(status string, base lipgloss.Style) lipgloss.Style {
+	if colour, ok := statusColours[status]; ok {
+		return base.Foreground(lipgloss.Color(colour))
+	}
+	return base
+}
+
+// assigneeText renders assignee in base, or "unassigned", set apart from a
+// name, when there is none.
+func assigneeText(assignee string, base lipgloss.Style) string {
+	if assignee == "" {
+		return base.Inherit(unassignedStyle).Render("unassigned")
+	}
+	return base.Render(assignee)
 }
 
 // epicLine renders one Epics pane entry: title, status and how many of its

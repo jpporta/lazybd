@@ -20,7 +20,7 @@ type detailState struct {
 	// selection is not an Issue.
 	id     string
 	loaded bool
-	detail beads.Detail
+	issue  beads.Detail
 	err    error
 	// lines is the laid-out detail; offset is the first line shown.
 	lines  []string
@@ -53,31 +53,51 @@ func (m Model) showDetail(msg detailLoaded) Model {
 	if msg.id != m.detail.id {
 		return m
 	}
-	m.detail.loaded, m.detail.detail, m.detail.err = true, msg.detail, msg.err
+	m.detail.loaded, m.detail.issue, m.detail.err = true, msg.detail, msg.err
 	return m.layoutDetail()
 }
 
-// detailKey handles the keys that belong to the detail pane: Enter zooms it,
-// Esc or q leaves the zoom, and j and k scroll while it is focused or zoomed.
-// handled is false for any other key, and for every key the detail pane does
+// detailKey handles the keys that belong to the detail pane, given the key
+// pressed and whether it completes gg. Enter zooms the pane and Esc or q
+// leaves the zoom. While the pane is focused or zoomed, j and k scroll it by
+// a line, ctrl-d and ctrl-u by half a page, and gg and G go to its top and
+// bottom. A zoomed pane takes every key but ? and ctrl+c, so that no key acts
+// on the panes it hides. handled is false for every key the detail pane does
 // not take in its current state.
-func (m Model) detailKey(key tea.KeyPressMsg) (next Model, handled bool) {
-	switch k := key.String(); {
-	case k == "enter" && !m.detail.zoomed:
+func (m Model) detailKey(key string, gg bool) (next Model, handled bool) {
+	if key == "enter" && !m.detail.zoomed {
 		m.detail.zoomed = true
 		return m.layoutDetail(), true
-	case (k == "esc" || k == "q") && m.detail.zoomed:
+	}
+	if (key == "esc" || key == "q") && m.detail.zoomed {
 		m.detail.zoomed = false
 		return m.layoutDetail(), true
-	case (k == "j" || k == "k") && (m.detail.zoomed || m.focus == detailPane):
-		delta := 1
-		if k == "k" {
-			delta = -1
-		}
-		m.detail.offset = max(min(m.detail.offset+delta, len(m.detail.lines)-m.detailRows()), 0)
-		return m, true
 	}
-	return m, false
+	if !m.detail.zoomed && m.focus != detailPane {
+		return m, false
+	}
+	switch {
+	case key == "j":
+		return m.scrollDetail(m.detail.offset + 1), true
+	case key == "k":
+		return m.scrollDetail(m.detail.offset - 1), true
+	case key == "ctrl+d":
+		return m.scrollDetail(m.detail.offset + m.halfPage()), true
+	case key == "ctrl+u":
+		return m.scrollDetail(m.detail.offset - m.halfPage()), true
+	case key == "g" && gg:
+		return m.scrollDetail(0), true
+	case key == "G":
+		return m.scrollDetail(len(m.detail.lines)), true
+	}
+	return m, m.detail.zoomed && key != "?" && key != "ctrl+c"
+}
+
+// scrollDetail makes offset the detail's first line shown, or the nearest
+// offset that keeps the pane within the detail.
+func (m Model) scrollDetail(offset int) Model {
+	m.detail.offset = max(min(offset, len(m.detail.lines)-m.paneRows()), 0)
+	return m
 }
 
 // followSelection loads the detail of the selected Issue when it is not the
@@ -101,28 +121,11 @@ func (m Model) followSelection() (Model, tea.Cmd) {
 // selectedID returns the id of the Issue whose detail the selection calls
 // for, or "" when it calls for none, as on the "(no epic)" entry.
 func (m Model) selectedID() string {
-	if m.focus == epicsPane {
-		epics := m.epics()
-		if m.selectedEpic >= len(epics) || epics[m.selectedEpic].NoEpic {
-			return ""
-		}
-		return epics[m.selectedEpic].Epic.ID
-	}
-	rows := m.issues()
-	if m.selectedIssue >= len(rows) {
+	ids, selected := m.list()
+	if *selected >= len(ids) {
 		return ""
 	}
-	return rows[m.selectedIssue].Issue.ID
-}
-
-// detailRows is how many lines of the detail the pane shows at once: the
-// screen's height less the pane's borders and heading.
-func (m Model) detailRows() int {
-	height := m.height
-	if height == 0 {
-		height = defaultHeight
-	}
-	return max(height-3, 1)
+	return ids[*selected]
 }
 
 // layoutDetail lays the detail out at the width the pane has now, keeping the
@@ -136,6 +139,9 @@ func (m Model) layoutDetail() Model {
 		}
 		width -= paneChrome
 	}
+	if m.markdown.term == nil || m.markdown.width != width {
+		m.markdown = newMarkdownRenderer(width)
+	}
 	d := m.detail
 	switch {
 	case !d.loaded:
@@ -143,16 +149,15 @@ func (m Model) layoutDetail() Model {
 	case d.err != nil:
 		d.lines = wrap(fmt.Sprintf("Could not load %s: %v", d.id, d.err), width)
 	default:
-		d.lines = detailLines(d.detail, width)
+		d.lines = detailLines(d.issue, width, m.markdown)
 	}
-	d.offset = max(min(d.offset, len(d.lines)-m.detailRows()), 0)
 	m.detail = d
-	return m
+	return m.scrollDetail(d.offset)
 }
 
 // detailShown returns how many lines of the detail the pane shows.
 func (m Model) detailShown() int {
-	return min(len(m.detail.lines)-m.detail.offset, m.detailRows())
+	return min(len(m.detail.lines)-m.detail.offset, m.paneRows())
 }
 
 // detailView renders the detail pane, height lines tall including its
@@ -162,19 +167,12 @@ func (m Model) detailView(height int) string {
 	return pane("Detail", lines, height, m.detail.zoomed || m.focus == detailPane)
 }
 
-// detailLines lays out d in width columns: title, then id, status and
-// Assignee, then each section that has content.
-func detailLines(d beads.Detail, width int) []string {
-	assignee := d.Assignee
-	if assignee == "" {
-		assignee = unassignedStyle.Render("unassigned")
-	}
-	status := d.Status
-	if colour, ok := statusColours[d.Status]; ok {
-		status = lipgloss.NewStyle().Foreground(lipgloss.Color(colour)).Render(status)
-	}
+// detailLines lays out d in width columns, rendering markdown with md: title,
+// then id, status and Assignee, then each section that has content.
+func detailLines(d beads.Detail, width int, md markdownRenderer) []string {
+	plain := lipgloss.NewStyle()
 	lines := wrap(headingStyle.Render(d.Title), width)
-	lines = append(lines, fmt.Sprintf("%s  %s  %s", d.ID, status, assignee))
+	lines = append(lines, fmt.Sprintf("%s  %s  %s", d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain)))
 
 	section := func(heading string, body []string) {
 		if len(body) > 0 {
@@ -184,7 +182,7 @@ func detailLines(d beads.Detail, width int) []string {
 	}
 	if d.Description != "" {
 		lines = append(lines, "")
-		lines = append(lines, markdown(d.Description, width)...)
+		lines = append(lines, md.lines(d.Description)...)
 	}
 	section("Blocked by", relatedLines(d.BlockedBy, width))
 	section("Blocks", relatedLines(d.Blocks, width))
@@ -194,11 +192,11 @@ func detailLines(d beads.Detail, width int) []string {
 			comments = append(comments, "")
 		}
 		comments = append(comments, faintStyle.Render(c.Author+"  "+formatTime(c.CreatedAt)))
-		comments = append(comments, markdown(c.Text, width)...)
+		comments = append(comments, md.lines(c.Text)...)
 	}
 	section("Comments", comments)
 	if d.Notes != "" {
-		section("Notes", markdown(d.Notes, width))
+		section("Notes", md.lines(d.Notes))
 	}
 
 	fields := []string{
@@ -243,17 +241,33 @@ func wrap(text string, width int) []string {
 	return strings.Split(lipgloss.NewStyle().Width(width).Render(text), "\n")
 }
 
-// markdown renders source as markdown in width columns, without the blank
-// lines Glamour puts around a document. Should Glamour fail, the source is
-// shown as it is.
-func markdown(source string, width int) []string {
-	r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(width))
+// markdownRenderer renders markdown in width columns. Building a Glamour
+// renderer is costly, so the detail pane keeps one per width rather than one
+// per text it renders.
+type markdownRenderer struct {
+	width int
+	// term is nil when Glamour could not build a renderer.
+	term *glamour.TermRenderer
+}
+
+// newMarkdownRenderer returns a renderer for width columns.
+func newMarkdownRenderer(width int) markdownRenderer {
+	term, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(width))
 	if err != nil {
-		return wrap(source, width)
+		term = nil
 	}
-	out, err := r.Render(source)
+	return markdownRenderer{width: width, term: term}
+}
+
+// lines renders source as markdown, without the blank lines Glamour puts
+// around a document. Should Glamour fail, the source is shown as it is.
+func (r markdownRenderer) lines(source string) []string {
+	if r.term == nil {
+		return wrap(source, r.width)
+	}
+	out, err := r.term.Render(source)
 	if err != nil {
-		return wrap(source, width)
+		return wrap(source, r.width)
 	}
 	lines := strings.Split(out, "\n")
 	blank := func(l string) bool { return strings.TrimSpace(ansi.Strip(l)) == "" }

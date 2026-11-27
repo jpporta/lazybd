@@ -5,6 +5,7 @@ package beads
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,7 +121,7 @@ type Detail struct {
 	// Description and Notes are markdown, or "" when the Issue has none.
 	Description string
 	Notes       string
-	// Labels are in the order bd keeps them, which is sorted.
+	// Labels are in alphabetical order.
 	Labels []string
 	// ExternalRef is the Issue's external reference, or "".
 	ExternalRef string
@@ -130,7 +131,8 @@ type Detail struct {
 	// blocks, each in id order.
 	BlockedBy []Related
 	Blocks    []Related
-	// Comments are in the order they were made.
+	// Comments are in the order they were made, and in comment id order
+	// among those made in the same second.
 	Comments []Comment
 }
 
@@ -170,6 +172,13 @@ func (g Gateway) LoadDetail(ctx context.Context, id string) (Detail, error) {
 		return Detail{}, fmt.Errorf("loading detail of %s: bd show printed %d Issues, want 1", id, len(shown))
 	}
 	s := shown[0]
+	// Labels in alphabetical order; comments by the time they were made, and
+	// by id among comments made in the same second, as bd records times only
+	// to the second.
+	slices.Sort(s.Labels)
+	slices.SortFunc(s.Comments, func(a, b shownComment) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
 	d := Detail{
 		ID:          s.ID,
 		Title:       s.Title,
@@ -189,8 +198,6 @@ func (g Gateway) LoadDetail(ctx context.Context, id string) (Detail, error) {
 	for _, c := range s.Comments {
 		d.Comments = append(d.Comments, Comment{Author: c.Author, Text: c.Text, CreatedAt: c.CreatedAt})
 	}
-	// Stable, so comments made in the same second keep bd's order.
-	slices.SortStableFunc(d.Comments, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return d, nil
 }
 
@@ -210,11 +217,15 @@ type shownIssue struct {
 	UpdatedAt    time.Time      `json:"updated_at"`
 	Dependencies []relatedIssue `json:"dependencies"`
 	Dependents   []relatedIssue `json:"dependents"`
-	Comments     []struct {
-		Author    string    `json:"author"`
-		Text      string    `json:"text"`
-		CreatedAt time.Time `json:"created_at"`
-	} `json:"comments"`
+	Comments     []shownComment `json:"comments"`
+}
+
+// shownComment is one comment as bd show --json prints it.
+type shownComment struct {
+	ID        string    `json:"id"`
+	Author    string    `json:"author"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // relatedIssue is an Issue bd show --json lists as a dependency or a

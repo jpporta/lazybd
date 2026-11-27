@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
@@ -347,14 +349,207 @@ func TestChangingSelectionIssuesOneDetailReadForTheNewlySelectedIssue(t *testing
 
 			s.press(tt.keys)
 
-			var shown []string
-			for _, call := range replay.Calls() {
-				if len(call) > 1 && call[0] == "show" {
-					shown = append(shown, call[1])
-				}
-			}
-			if !slices.Equal(shown, tt.want) {
+			if shown := detailReads(replay); !slices.Equal(shown, tt.want) {
 				t.Errorf("after %q detail reads = %q, want %q", tt.keys, shown, tt.want)
+			}
+		})
+	}
+}
+
+func TestWhileZoomedPaneKeysDoNotActOnTheHiddenPanes(t *testing.T) {
+	// Each key starts from an Issues pane selection it would otherwise move,
+	// or from which it would otherwise move the focus.
+	tests := []struct {
+		name string
+		from string
+		keys []tea.KeyPressMsg
+	}{
+		{name: "h", from: selectSeedC, keys: keys("h")},
+		{name: "l", from: selectSeedC, keys: keys("l")},
+		{name: "G", from: selectSeedC, keys: keys("G")},
+		{name: "gg", from: selectSeedD, keys: keys("gg")},
+		{name: "ctrl-d", from: selectSeedC, keys: []tea.KeyPressMsg{ctrl('d')}},
+		{name: "ctrl-u", from: selectSeedD, keys: []tea.KeyPressMsg{ctrl('u')}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			replay := bdtest.SeededReplay(t)
+			s := launch(t, replay)
+			s.press(tt.from)
+			selected := s.paneLine("Issues", selectionMarker)
+			reads := detailReads(replay)
+			s.pressKey(enter)
+
+			for _, k := range tt.keys {
+				s.pressKey(k)
+			}
+
+			if _, _, ok := s.pane("Epics"); ok {
+				t.Errorf("%s left the zoom:\n%s", tt.name, s.screen())
+			}
+			if got := detailReads(replay); !slices.Equal(got, reads) {
+				t.Errorf("%s while zoomed read details %q, want none beyond %q", tt.name, got, reads)
+			}
+			s.pressKey(esc)
+			if _, focused, _ := s.pane("Issues"); !focused {
+				t.Errorf("%s while zoomed moved the focus off the Issues pane:\n%s", tt.name, s.screen())
+			}
+			if got := s.paneLine("Issues", selectionMarker); got != selected {
+				t.Errorf("%s while zoomed moved the Issues selection to %q, want %q", tt.name, got, selected)
+			}
+		})
+	}
+}
+
+// keys returns the key presses that type text, one per rune.
+func keys(text string) []tea.KeyPressMsg {
+	var presses []tea.KeyPressMsg
+	for _, r := range text {
+		presses = append(presses, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return presses
+}
+
+func TestHelpOpenedWhileZoomedClosesBackToTheZoom(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.press(selectSeedC)
+	s.pressKey(enter)
+	zoomed := s.screen()
+
+	s.press("?")
+	if s.bindingLine("Enter") == "" {
+		t.Fatalf("? while zoomed did not open help:\n%s", s.screen())
+	}
+	s.pressKey(esc)
+
+	if got := s.screen(); got != zoomed {
+		t.Errorf("after Esc closed help the screen is:\n%s\nwant the zoomed detail:\n%s", got, zoomed)
+	}
+}
+
+func TestADetailThatArrivesAfterTheSelectionHasMovedOnIsDiscarded(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.press(selectSeedC)
+
+	// bd is slow to answer for seed-d: its reply arrives only after the
+	// selection has gone back to seed-c and seed-c's detail is shown.
+	slow := s.pressHeld(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	s.press("k")
+	s.run(slow)
+
+	if lines, _, _ := s.pane("Detail"); len(lines) == 0 || !strings.Contains(lines[0], "Totals overflow on narrow screens") {
+		t.Errorf("Detail pane should show seed-c, which is selected, not seed-d's late detail:\n%s", s.screen())
+	}
+}
+
+// pressHeld sends one key press and returns the command it starts without
+// running it, so the test can deliver bd's reply later, as a slow bd would.
+func (s *session) pressHeld(key tea.KeyPressMsg) tea.Cmd {
+	var cmd tea.Cmd
+	s.model, cmd = s.model.Update(key)
+	return cmd
+}
+
+func TestADetailThatCannotBeReadSaysSo(t *testing.T) {
+	// seed-c is deleted after the snapshot loaded: bd answers its detail
+	// read as it answers for an Issue that does not exist.
+	s := launch(t, deletedIssue{Runner: bdtest.SeededReplay(t), id: "seed-c"})
+
+	s.press(selectSeedC)
+
+	if line := s.detailLine("Could not load"); !strings.Contains(line, "Could not load seed-c") {
+		t.Errorf("Detail pane does not say seed-c could not be loaded:\n%s", s.screen())
+	}
+}
+
+// deletedIssue is a runner that answers bd show for id with bd's recorded
+// answer for seed-nope, an Issue the seeded database does not have, and sends
+// every other command to Runner.
+type deletedIssue struct {
+	bd.Runner
+	id string
+}
+
+func (r deletedIssue) Run(ctx context.Context, args ...string) (bd.Result, error) {
+	if len(args) > 1 && args[0] == "show" && args[1] == r.id {
+		args = slices.Clone(args)
+		args[1] = "seed-nope"
+	}
+	return r.Runner.Run(ctx, args...)
+}
+
+// detailReads returns the id of each Issue whose detail lazybd has read, in
+// the order it read them.
+func detailReads(replay *bdtest.Replay) []string {
+	var shown []string
+	for _, call := range replay.Calls() {
+		if len(call) > 1 && call[0] == "show" {
+			shown = append(shown, call[1])
+		}
+	}
+	return shown
+}
+
+// ctrl returns the key press of r with ctrl held, such as ctrl+d.
+func ctrl(r rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl}
+}
+
+// enter is the Enter key, which press cannot spell.
+var enter = tea.KeyPressMsg{Code: tea.KeyEnter}
+
+func TestGgGAndCtrlDCtrlUMoveThroughTheDetailWhileItIsFocusedOrZoomed(t *testing.T) {
+	// seed-d's description runs far below the bottom of a 24-row terminal,
+	// whose Detail pane shows 21 lines: half a page is 10 lines.
+	const halfPage = 10
+	const title, end = "Update screenshots in the README", "Commit them in one change."
+	tests := []struct {
+		name string
+		// open shows seed-d's detail with the keyboard on it.
+		open func(s *session)
+	}{
+		{name: "focused", open: func(s *session) { s.press(selectSeedD + "l") }},
+		{name: "zoomed", open: func(s *session) { s.press(selectSeedD); s.pressKey(enter) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			replay := bdtest.SeededReplay(t)
+			s := launch(t, replay)
+			s.resize(80, 24)
+			tt.open(s)
+			top, _, _ := s.pane("Detail")
+			if len(top) <= halfPage {
+				t.Fatalf("Detail pane shows %d lines, want more than half a page:\n%s", len(top), s.screen())
+			}
+
+			s.press("G")
+			if s.detailLine(end) == "" || s.detailLine(title) != "" {
+				t.Errorf("after G the Detail pane should show the end and not the title:\n%s", s.screen())
+			}
+
+			s.press("gg")
+			if got, _, _ := s.pane("Detail"); !slices.Equal(got, top) {
+				t.Errorf("after gg the Detail pane shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+			}
+
+			s.pressKey(ctrl('d'))
+			if got, _, _ := s.pane("Detail"); len(got) == 0 || got[0] != top[halfPage] {
+				t.Errorf("after ctrl-d the Detail pane should start with %q, half a page down:\n%s", top[halfPage], s.screen())
+			}
+
+			s.pressKey(ctrl('u'))
+			if got, _, _ := s.pane("Detail"); !slices.Equal(got, top) {
+				t.Errorf("after ctrl-u the Detail pane shows:\n%s\nwant its top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+			}
+
+			s.press("G")
+			s.pressKey(ctrl('d'))
+			if s.detailLine(end) == "" {
+				t.Errorf("ctrl-d at the bottom moved the end out of view:\n%s", s.screen())
+			}
+
+			if reads := detailReads(replay); !slices.Equal(reads, []string{"seed-a", "seed-c", "seed-d"}) {
+				t.Errorf("detail reads = %q, want only those that selected seed-d", reads)
 			}
 		})
 	}
