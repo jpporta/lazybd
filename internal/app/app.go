@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
@@ -22,9 +24,17 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
+	// now reads the clock.
+	now func() time.Time
 
 	snapshot beads.Snapshot
 	err      error
+	// loadedAt is when the last snapshot loaded successfully, or zero before
+	// one has.
+	loadedAt time.Time
+	// repository is the name of the repository shown, or "" until bd has
+	// named it.
+	repository string
 	// path holds the listings above the current one, the top level first,
 	// each with the entry drilled into from it and where it was left.
 	path []level
@@ -56,26 +66,45 @@ type position struct {
 	cursor, offset int
 }
 
-// New returns the application reading beads through runner. ctx bounds every
-// bd call the application makes.
-func New(ctx context.Context, runner bd.Runner) Model {
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner)}
+// New returns the application reading beads through runner and the time
+// through now. ctx bounds every bd call the application makes.
+func New(ctx context.Context, runner bd.Runner, now func() time.Time) Model {
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now}
 }
 
-// snapshotLoaded carries the result of loading a snapshot.
+// snapshotLoaded carries the result of loading a snapshot, and when it
+// finished loading.
 type snapshotLoaded struct {
 	snapshot beads.Snapshot
 	err      error
+	at       time.Time
 }
 
-// Init loads the first snapshot.
+// repositoryNamed carries the repository's name, or "" when bd could not
+// name it.
+type repositoryNamed struct {
+	name string
+}
+
+// Init loads the first snapshot and the repository's name.
 func (m Model) Init() tea.Cmd {
-	return m.loadSnapshot
+	return tea.Batch(m.loadSnapshot, m.nameRepository)
 }
 
 func (m Model) loadSnapshot() tea.Msg {
 	snap, err := m.gateway.LoadSnapshot(m.ctx)
-	return snapshotLoaded{snapshot: snap, err: err}
+	return snapshotLoaded{snapshot: snap, err: err, at: m.now()}
+}
+
+// nameRepository reads the repository's name. Failing to read it leaves the
+// status line without one: a snapshot that fails to load says why on its
+// own screen.
+func (m Model) nameRepository() tea.Msg {
+	name, err := m.gateway.Repository(m.ctx)
+	if err != nil {
+		return repositoryNamed{}
+	}
+	return repositoryNamed{name: name}
 }
 
 // Update applies msg to the model.
@@ -83,6 +112,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m.snapshot, m.err = msg.snapshot, msg.err
+		if msg.err == nil {
+			m.loadedAt = msg.at
+		}
+	case repositoryNamed:
+		m.repository = msg.name
 	case detailLoaded:
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
@@ -98,12 +132,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // and ? act in both views, and any other key goes to the view shown.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
+	p := press{key: key, gg: m.pendingG && key == "g"}
+	m.pendingG = key == "g" && !p.gg
 	// ctrl+c quits even from an overlay.
 	if m.overlay != nil && key != "ctrl+c" {
-		return m.updateOverlay(msg)
+		return m.updateOverlay(p)
 	}
-	gg := m.pendingG && key == "g"
-	m.pendingG = key == "g" && !gg
 	switch key {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -112,18 +146,24 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.detailOpen() {
-		return m.detailKey(key, gg), nil
+		return m.detailKey(p), nil
 	}
-	return m.listingKey(key, gg)
+	return m.listingKey(p)
 }
 
-// listingKey handles a key press in a listing, given the key and whether it
+// press is a key press as the views handle it: the key, and whether it
 // completes gg.
-func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
-	if to, ok := m.motion(key, gg, m.cursor, len(m.listing())-1); ok {
+type press struct {
+	key string
+	gg  bool
+}
+
+// listingKey handles a key press in a listing.
+func (m Model) listingKey(p press) (Model, tea.Cmd) {
+	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to), nil
 	}
-	switch key {
+	switch p.key {
 	case "l":
 		m = m.drillIn()
 	case "h", "-":
@@ -136,29 +176,29 @@ func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// motion returns where a motion key moves to from index from, in a view
-// whose last index is last, given whether the key completes gg, and false
-// when the key is not a motion. Both views use it: a listing moves its
-// cursor, the detail page its first line shown. The target may lie outside
-// the view; the caller clamps it.
+// motion returns where the motion key in p moves to from index from, in a
+// view whose last index is last and whose half page is halfPage rows, and
+// false when the key is not a motion. Every view uses it: a listing moves
+// its cursor, the detail page and help their first line shown. The target
+// may lie outside the view; the caller clamps it.
 //
 //	key           target
 //	j / k         from+1 / from-1
-//	ctrl-d/ctrl-u from ± half a page
+//	ctrl-d/ctrl-u from ± halfPage
 //	gg / G        0 / last
-func (m Model) motion(key string, gg bool, from, last int) (target int, ok bool) {
+func motion(p press, from, last, halfPage int) (target int, ok bool) {
 	switch {
-	case key == "j":
+	case p.key == "j":
 		return from + 1, true
-	case key == "k":
+	case p.key == "k":
 		return from - 1, true
-	case key == "ctrl+d":
-		return from + m.halfPage(), true
-	case key == "ctrl+u":
-		return from - m.halfPage(), true
-	case key == "g" && gg:
+	case p.key == "ctrl+d":
+		return from + halfPage, true
+	case p.key == "ctrl+u":
+		return from - halfPage, true
+	case p.key == "g" && p.gg:
 		return 0, true
-	case key == "G":
+	case p.key == "G":
 		return last, true
 	}
 	return 0, false
@@ -221,15 +261,25 @@ func (m Model) cursorEntry() (tree.Entry, bool) {
 	return rows[m.cursor], true
 }
 
-// pageHeight returns how many rows a view shows below its header. Until the
-// terminal reports its size, that is for a terminal defaultHeight rows tall.
-// It is at least one row.
+// pageHeight returns how many rows a view shows between its header and the
+// status line. Until the terminal reports its size, that is for a terminal
+// defaultHeight rows tall. It is at least one row.
 func (m Model) pageHeight() int {
-	height := m.height
-	if height == 0 {
-		height = defaultHeight
+	return max(m.size().height-2, 1)
+}
+
+// size returns the terminal's size, or defaultWidth by defaultHeight until
+// the terminal reports it.
+func (m Model) size() size {
+	if m.width == 0 || m.height == 0 {
+		return size{width: defaultWidth, height: defaultHeight}
 	}
-	return max(height-1, 1)
+	return size{width: m.width, height: m.height}
+}
+
+// size is a terminal's size in columns and rows.
+type size struct {
+	width, height int
 }
 
 // halfPage returns half the rows a view shows, and at least one.
@@ -243,7 +293,7 @@ func (m Model) halfPage() int {
 func (m Model) header() string {
 	var names []string
 	for _, up := range m.path {
-		names = append(names, entryText(up.entry, lipgloss.NewStyle(), issueIDText))
+		names = append(names, entryName(up.entry))
 	}
 	if m.detailOpen() {
 		return "/" + strings.Join(append(names, m.detail.id), "/") + detailMarker
@@ -254,68 +304,159 @@ func (m Model) header() string {
 // detailMarker ends the detail page's header.
 const detailMarker = " · detail"
 
-// entryText renders entry in style: noEpicName for the No-epic Issues entry,
-// and otherwise its Issue as issueText renders it.
-func entryText(entry tree.Entry, style lipgloss.Style, issueText func(beads.Issue, lipgloss.Style) string) string {
-	if entry.NoEpic {
-		return style.Render(noEpicName)
-	}
-	return issueText(entry.Issue, style)
-}
-
-// issueIDText renders issue's id in style.
-func issueIDText(issue beads.Issue, style lipgloss.Style) string {
-	return style.Render(issue.ID)
-}
-
 // noEpicName is how the No-epic Issues entry is shown.
 const noEpicName = "(no epic)"
 
+// entryName returns how entry is named on screen: its Issue's id, or
+// noEpicName for the No-epic Issues entry.
+func entryName(entry tree.Entry) string {
+	if entry.NoEpic {
+		return noEpicName
+	}
+	return entry.Issue.ID
+}
+
 // View renders the screen.
 func (m Model) View() tea.View {
+	sz := m.size()
 	switch {
 	case m.overlay != nil:
-		return tea.NewView(m.overlay.view())
+		return fittedView(strings.Split(m.overlay.view(sz), "\n"), sz)
 	case errors.Is(m.err, bd.ErrNotRunnable):
-		return tea.NewView(errorScreen("lazybd could not run bd.",
+		return fittedView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
-			m.err))
+			m.err, sz.width), sz)
 	case errors.Is(m.err, beads.ErrNoDatabase):
-		return tea.NewView(errorScreen("No beads database found from this directory.",
+		return fittedView(errorScreen("No beads database found from this directory.",
 			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
-			m.err))
+			m.err, sz.width), sz)
 	case m.err != nil:
-		return tea.NewView(fmt.Sprintf("Error: %v\n", m.err))
+		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
 	lines := m.detailView()
 	if !m.detailOpen() {
 		lines = m.listingView()
 	}
-	// No newline ends the last line: it would add a line below the rows the
-	// view fills and scroll the header off a full terminal.
-	return tea.NewView(strings.Join(append([]string{headingStyle.Render(m.header())}, lines...), "\n"))
+	// Blank rows push the status line down to the terminal's last row.
+	for len(lines) < m.pageHeight() {
+		lines = append(lines, "")
+	}
+	screen := append([]string{headingStyle.Render(m.header())}, lines...)
+	screen = append(screen, statusLineStyle.Render(m.statusLine(sz.width)))
+	return fittedView(screen, sz)
 }
 
-// listingView renders the current listing's rows that fit below the header.
-// Top-level rows show their progress, and a Drillable row is marked.
+// fittedView returns a view of lines fitted to a terminal of size sz. No
+// newline ends the last line: it would add a line below the rows a view
+// fills and scroll the first line off a full terminal.
+func fittedView(lines []string, sz size) tea.View {
+	return tea.NewView(strings.Join(fit(lines, sz), "\n"))
+}
+
+// statusLine describes what the view shows in width columns: the repository
+// and the active filters on the left, and when the snapshot shown was loaded
+// on the right. When they do not all fit, the left part is cut so the load
+// time stays whole.
+func (m Model) statusLine(width int) string {
+	loaded := "loading…"
+	if !m.loadedAt.IsZero() {
+		loaded = "loaded " + m.loadedAt.Format(time.TimeOnly)
+	}
+	var parts []string
+	if m.repository != "" {
+		parts = append(parts, m.repository)
+	}
+	parts = append(parts, strings.Join(m.activeFilters(), ", "))
+	left := strings.Join(parts, " · ")
+	room := width - ansi.StringWidth(loaded) - 1
+	if room < 1 {
+		return loaded
+	}
+	left = ansi.Truncate(left, room, "…")
+	return left + strings.Repeat(" ", width-ansi.StringWidth(left)-ansi.StringWidth(loaded)) + loaded
+}
+
+// activeFilters names each filter narrowing the view. Closed Issues are
+// always hidden for now, so that is the only one.
+func (m Model) activeFilters() []string {
+	return []string{"Closed hidden"}
+}
+
+// fit cuts lines to a terminal of size: every line to its width, marking a
+// cut line with an ellipsis, so that no line wraps, and the lines to its
+// height, so that none scrolls the first off the top. Views lay themselves
+// out to fit; this keeps a terminal too small for that layout readable from
+// the top left.
+func fit(lines []string, sz size) []string {
+	lines = lines[:min(len(lines), sz.height)]
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = ansi.Truncate(l, sz.width, "…")
+	}
+	return out
+}
+
+// listingView renders the current listing's rows that fit between the
+// header and the status line, each cut to the terminal's width.
 func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
+	width := m.size().width
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		entry := rows[i]
-		marker, style := rowMarker(i == m.cursor)
-		line := style.Render(marker) + entryText(entry, style, issueLine)
-		if top {
-			line += style.Render(fmt.Sprintf("  %d/%d", entry.Closed, entry.Total))
-		}
-		if entry.Drillable {
-			line += style.Render("  ›")
-		}
-		lines = append(lines, line)
+		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width))
 	}
 	return lines
 }
+
+// rowLine renders one listing row in width columns: the cursor marker, then
+// for an Issue its status symbol, id, title, priority and Assignee, or
+// noEpicName for the No-epic Issues entry. A top-level row shows its
+// progress, and a Drillable row is marked. When the row is too wide its
+// title is cut first, and left out when too little of it would show, so the
+// parts that tell rows apart stay on screen.
+func rowLine(entry tree.Entry, selected, top bool, width int) string {
+	marker, style := rowMarker(selected)
+	sep := style.Render("  ")
+	lead, title := style.Render(marker), ""
+	var tail []string
+	if entry.NoEpic {
+		lead += style.Render(entryName(entry))
+	} else {
+		issue := entry.Issue
+		symbol := issue.StatusIcon
+		if symbol == "" {
+			symbol = "?"
+		}
+		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
+		title = style.Render(issue.Title)
+		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, style))
+	}
+	if top {
+		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))
+	}
+	if entry.Drillable {
+		tail = append(tail, style.Render("›"))
+	}
+	line := lead
+	if title != "" {
+		room := width - ansi.StringWidth(lead+sep)
+		for _, part := range tail {
+			room -= ansi.StringWidth(sep + part)
+		}
+		if room >= minTitleWidth || room >= ansi.StringWidth(title) {
+			line += sep + ansi.Truncate(title, room, "…")
+		}
+	}
+	for _, part := range tail {
+		line += sep + part
+	}
+	return line
+}
+
+// minTitleWidth is the fewest columns a cut title is shown in: fewer would
+// show too little of it to recognise.
+const minTitleWidth = 8
 
 // rowMarker returns the marker that starts a listing row and the style the
 // row is drawn in: the row under the cursor is marked and highlighted.
@@ -326,14 +467,20 @@ func rowMarker(selected bool) (marker string, style lipgloss.Style) {
 	return "  ", lipgloss.NewStyle()
 }
 
-// errorScreen renders a screen shown instead of a listing when lazybd cannot
-// show anything: what went wrong, how to fix it, bd's error and how to quit.
-func errorScreen(problem, fix string, err error) string {
-	return fmt.Sprintf("%s\n\n%s\n\n%v\n\nq quit\n", headingStyle.Render(problem), fix, err)
+// errorScreen lays out in width columns a screen shown instead of a listing
+// when lazybd cannot show anything: what went wrong, how to fix it, bd's
+// error and how to quit.
+func errorScreen(problem, fix string, err error, width int) []string {
+	lines := renderLines(headingStyle, wrap(problem, width))
+	for _, text := range []string{fix, err.Error(), "q quit"} {
+		lines = append(append(lines, ""), wrap(text, width)...)
+	}
+	return lines
 }
 
 var (
 	headingStyle    = lipgloss.NewStyle().Bold(true)
+	statusLineStyle = lipgloss.NewStyle().Faint(true)
 	selectedStyle   = lipgloss.NewStyle().Bold(true).Reverse(true)
 	unassignedStyle = lipgloss.NewStyle().Faint(true).Italic(true)
 	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
@@ -350,18 +497,6 @@ var statusColours = map[string]string{
 	"closed":      "2",  // green
 	"pinned":      "6",  // cyan
 	"hooked":      "13", // bright magenta
-}
-
-// issueLine renders one Issue's listing row: status symbol, id, title,
-// priority and Assignee, with every part styled from base.
-func issueLine(issue beads.Issue, base lipgloss.Style) string {
-	symbol := issue.StatusIcon
-	if symbol == "" {
-		symbol = "?"
-	}
-	return statusStyle(issue.Status, base).Render(symbol) +
-		base.Render(fmt.Sprintf(" %s  %s  P%d  ", issue.ID, issue.Title, issue.Priority)) +
-		assigneeText(issue.Assignee, base)
 }
 
 // statusStyle returns base in status's colour, or base itself for a custom

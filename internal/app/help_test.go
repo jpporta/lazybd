@@ -46,6 +46,8 @@ var esc = tea.KeyPressMsg{Code: tea.KeyEscape}
 
 func TestQuestionMarkOpensHelpListingEveryBinding(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
+	// Tall enough for every binding without scrolling.
+	s.resize(120, 50)
 
 	s.press("?")
 
@@ -108,9 +110,8 @@ func TestClosingHelpReturnsToTheListingWithTheCursorUnchanged(t *testing.T) {
 	}
 }
 
-func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
+func TestKeysPressedInHelpDoNotActOnTheViewUnderneath(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
-	s.overflows = "lazybd-dl6.6" // help runs past the bottom of a 7-row terminal
 	s.resize(120, 7)
 	s.press("ljl")
 	before := s.screen()
@@ -131,6 +132,49 @@ func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
 	s.pressKey(esc)
 	if got := s.screen(); got != before {
 		t.Errorf("keys pressed in help acted on the listing; after Esc the screen is:\n%s\nwant:\n%s", got, before)
+	}
+}
+
+func TestHelpTallerThanTheTerminalScrolls(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	// Help lists far more bindings than fit in a 10-row terminal.
+	s.resize(120, 10)
+
+	s.press("?")
+	if s.bindingLine("j") == "" || s.bindingLine("q") != "" {
+		t.Fatalf("want help to open at its top, showing j but not q:\n%s", s.screen())
+	}
+
+	tests := []struct {
+		name  string
+		press func()
+		shows string
+		hides string
+	}{
+		{name: "G scrolls to the bottom", press: func() { s.press("G") }, shows: "q", hides: "j"},
+		{name: "k scrolls up a line", press: func() { s.press("k") }, shows: "q", hides: "j"},
+		{name: "gg scrolls to the top", press: func() { s.press("gg") }, shows: "j", hides: "q"},
+		{name: "ctrl-d scrolls down half a page", press: func() { s.pressKey(ctrl('d')) }, shows: "ctrl-d", hides: "j"},
+		{name: "ctrl-u scrolls up half a page", press: func() { s.pressKey(ctrl('u')) }, shows: "j", hides: "q"},
+	}
+	for _, tt := range tests {
+		tt.press()
+		if s.bindingLine(tt.shows) == "" || s.bindingLine(tt.hides) != "" {
+			t.Errorf("after %s want help to show %s and not %s:\n%s", tt.name, tt.shows, tt.hides, s.screen())
+		}
+	}
+}
+
+func TestHelpThatFitsTheTerminalDoesNotScroll(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(120, 50)
+	s.press("?")
+	before := s.screen()
+
+	s.press("jG")
+
+	if got := s.screen(); got != before {
+		t.Errorf("help that fits scrolled to:\n%s\nwant:\n%s", got, before)
 	}
 }
 

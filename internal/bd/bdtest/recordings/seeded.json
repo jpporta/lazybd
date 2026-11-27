@@ -33,6 +33,15 @@
   },
   {
     "args": [
+      "where",
+      "--json"
+    ],
+    "stdout": "{\n  \"database_path\": \"/recorded/seed/.beads/embeddeddolt\",\n  \"path\": \"/recorded/seed/.beads\",\n  \"prefix\": \"seed\",\n  \"schema_version\": 1\n}\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
       "show",
       "seed-a",
       "--json",

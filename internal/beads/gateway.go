@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -106,6 +107,32 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 		})
 	}
 	return snap, nil
+}
+
+// Repository returns the name of the repository bd finds from the directory
+// it runs in: the name of the directory holding the beads database. When
+// BEADS_DIR points bd at a beads directory kept outside the repository, that
+// is the name of the directory holding it instead, since bd reports only the
+// beads directory and not the repository it serves.
+//
+// Outcomes:
+//
+//	a beads database is found   -> its repository's name, nil
+//	bd exits non-zero           -> error wrapping ErrCommandFailed
+//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
+//	bd prints unexpected output -> error describing the decoding failure
+func (g Gateway) Repository(ctx context.Context) (string, error) {
+	var where struct {
+		// Path is the beads directory, inside the repository.
+		Path string `json:"path"`
+	}
+	if err := g.readJSON(ctx, &where, "where", "--json"); err != nil {
+		return "", fmt.Errorf("finding the repository: %w", err)
+	}
+	if where.Path == "" {
+		return "", errors.New("finding the repository: bd where reported no beads directory")
+	}
+	return filepath.Base(filepath.Dir(where.Path)), nil
 }
 
 // Detail is one Issue's full detail, as the detail page shows it.

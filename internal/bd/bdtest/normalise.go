@@ -20,6 +20,9 @@ const recordedTime = "2026-01-01T00:00:00Z"
 //
 //	"..._at" timestamps -> recordedTime
 //	"revision"          -> "0" (it changes on every run)
+//	beads paths         -> recordedRoot followed by the repository's
+//	                       directory and the rest of the path: the throwaway
+//	                       directory the seed lives in differs on every run
 //	UUIDs               -> 00000000-0000-0000-0000-000000000001, ...2, ...,
 //	                       numbered by first appearance across one recording
 //	                       session, so the same UUID maps the same everywhere
@@ -36,6 +39,14 @@ type normaliser struct {
 func newNormaliser() *normaliser {
 	return &normaliser{uuids: map[string]string{}}
 }
+
+// recordedRoot replaces the directories above the repository in every path
+// into a beads directory that a recording holds.
+const recordedRoot = "/recorded"
+
+// beadsPath matches an absolute path into a beads directory, capturing the
+// repository's directory and what follows it.
+var beadsPath = regexp.MustCompile(`^/.*?(/[^/]+/\.beads(?:/.*)?)$`)
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -84,6 +95,8 @@ func (n *normaliser) value(key string, v any) any {
 			return "0"
 		case uuidPattern.MatchString(v):
 			return n.uuid(v)
+		case beadsPath.MatchString(v):
+			return recordedRoot + beadsPath.FindStringSubmatch(v)[1]
 		}
 	}
 	return v

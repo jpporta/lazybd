@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,9 +31,6 @@ type session struct {
 	quit  bool
 	// width and height are the terminal size last sent by resize; 0 until then.
 	width, height int
-	// overflows names the ticket that will make an oversized screen fit; while
-	// set, screen skips its size check. Remove it when that ticket lands.
-	overflows string
 }
 
 // launch constructs the whole application around runner and runs its start-up
@@ -49,7 +47,7 @@ func launch(t *testing.T, runner bd.Runner) *session {
 // the snapshot has loaded.
 func start(t *testing.T, runner bd.Runner) (*session, tea.Cmd) {
 	t.Helper()
-	s := &session{t: t, model: app.New(context.Background(), runner)}
+	s := &session{t: t, model: app.New(context.Background(), runner, func() time.Time { return launchedAt })}
 	return s, s.model.Init()
 }
 
@@ -91,7 +89,7 @@ func (s *session) pressKey(key tea.KeyPressMsg) {
 func (s *session) screen() string {
 	s.t.Helper()
 	screen := ansi.Strip(s.model.View().Content)
-	if s.height == 0 || s.overflows != "" {
+	if s.height == 0 {
 		return screen
 	}
 	lines := strings.Split(screen, "\n")
@@ -124,14 +122,15 @@ func (s *session) header() string {
 	return ""
 }
 
-// body returns the screen's lines below the header: a listing's rows, or a
-// detail page's lines.
+// body returns the screen's lines between the header and the status line: a
+// listing's rows, or a detail page's lines, followed by any blank rows that
+// keep the status line on the terminal's last row.
 func (s *session) body() []string {
 	lines := strings.Split(strings.TrimRight(s.screen(), "\n"), "\n")
-	if len(lines) == 0 {
+	if len(lines) < 2 {
 		return nil
 	}
-	return lines[1:]
+	return lines[1 : len(lines)-1]
 }
 
 // bodyLine returns the line below the header that contains text, or "" when
@@ -437,6 +436,8 @@ func TestAnErrorScreenSaysWhyNothingIsShownAndHowToFixIt(t *testing.T) {
 	for i, tt := range errorScreens {
 		t.Run(tt.name, func(t *testing.T) {
 			s := launch(t, tt.runner(t))
+			// Wide enough that no phrase checked is wrapped onto two lines.
+			s.resize(200, 24)
 
 			for _, want := range tt.says {
 				if s.line(want) == "" {

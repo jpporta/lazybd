@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,7 +26,7 @@ func main() {
 
 	// An empty Dir runs bd in the launch directory, so bd finds the
 	// repository's database from there as it does on the command line.
-	model := app.New(ctx, bd.Exec{})
+	model := app.New(ctx, bd.Exec{}, time.Now)
 	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazybd:", err)
 		os.Exit(1)
