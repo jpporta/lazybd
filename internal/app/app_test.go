@@ -19,6 +19,12 @@ import (
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	bdtest.RemoveSeedTemplate()
+	os.Exit(code)
+}
+
 // session drives lazybd the way a user does: it runs the application's
 // commands synchronously, feeds their messages back, and sends key presses.
 // Tests observe only the rendered screen and the bd commands issued, with one
