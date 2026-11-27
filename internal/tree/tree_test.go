@@ -66,15 +66,15 @@ func TestIdsAreOrderedByEachNumericSegment(t *testing.T) {
 		task("x.1", "x"),
 	}}
 
-	top := tree.Top(snap)
+	top := tree.Top(snap, tree.Filter{})
 	if got, want := ids(top), []string{"p.2", "p.10", "x ›"}; !slices.Equal(got, want) {
 		t.Errorf("top level = %q, want %q", got, want)
 	}
-	x := tree.Children(snap, find(t, top, "x"))
+	x := tree.Children(snap, find(t, top, "x"), tree.Filter{})
 	if got, want := ids(x), []string{"x.1", "x.2 ›", "x.10"}; !slices.Equal(got, want) {
 		t.Errorf("x lists %q, want %q", got, want)
 	}
-	if got, want := ids(tree.Children(snap, find(t, x, "x.2"))), []string{"x.2.9", "x.2.10"}; !slices.Equal(got, want) {
+	if got, want := ids(tree.Children(snap, find(t, x, "x.2"), tree.Filter{})), []string{"x.2.9", "x.2.10"}; !slices.Equal(got, want) {
 		t.Errorf("x.2 lists %q, want %q", got, want)
 	}
 }
@@ -94,7 +94,7 @@ func TestTheNoEpicEntryListsTheTopLevelNoEpicIssues(t *testing.T) {
 		closedTask("z", ""),
 	}}
 
-	top := tree.Top(snap)
+	top := tree.Top(snap, tree.Filter{})
 	if got, want := ids(top), []string{"e ›", "(no epic) ›"}; !slices.Equal(got, want) {
 		t.Fatalf("top level = %q, want %q", got, want)
 	}
@@ -105,12 +105,12 @@ func TestTheNoEpicEntryListsTheTopLevelNoEpicIssues(t *testing.T) {
 
 	// The Closed c stays because its Child is not Closed; the Closed z has no
 	// such Child and is hidden. Nothing beneath the Epic e appears.
-	listed := tree.Children(snap, noEpic)
+	listed := tree.Children(snap, noEpic, tree.Filter{})
 	if got, want := ids(listed), []string{"c ›", "m", "n ›"}; !slices.Equal(got, want) {
 		t.Errorf("(no epic) lists %q, want %q", got, want)
 	}
 	// The Closed leaf n.2 is hidden.
-	if got, want := ids(tree.Children(snap, find(t, listed, "n"))), []string{"n.1 ›"}; !slices.Equal(got, want) {
+	if got, want := ids(tree.Children(snap, find(t, listed, "n"), tree.Filter{})), []string{"n.1 ›"}; !slices.Equal(got, want) {
 		t.Errorf("n lists %q, want %q", got, want)
 	}
 }
@@ -122,8 +122,8 @@ func TestAnEntryWhoseChildrenAreAllHiddenIsNotDrillable(t *testing.T) {
 		closedTask("e.1.1", "e.1"),
 	}}
 
-	e := find(t, tree.Top(snap), "e")
-	if got, want := ids(tree.Children(snap, e)), []string{"e.1"}; !slices.Equal(got, want) {
+	e := find(t, tree.Top(snap, tree.Filter{}), "e")
+	if got, want := ids(tree.Children(snap, e, tree.Filter{})), []string{"e.1"}; !slices.Equal(got, want) {
 		t.Errorf("e lists %q, want %q", got, want)
 	}
 }
