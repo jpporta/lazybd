@@ -28,6 +28,12 @@ type Model struct {
 	selectedEpic int
 	// selectedIssue is the index of the selected Issues pane row.
 	selectedIssue int
+	// pendingG is set by a g press, so that a second g completes gg.
+	pendingG bool
+	// height is the terminal's height in rows.
+	height int
+	// overlay is the view open on top of the panes, or nil when none is.
+	overlay overlay
 }
 
 // focus is the pane that j and k act on.
@@ -65,7 +71,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m.snapshot, m.err = msg.snapshot, msg.err
+	case tea.WindowSizeMsg:
+		m.height = msg.Height
 	case tea.KeyPressMsg:
+		// ctrl+c quits even from an overlay.
+		if m.overlay != nil && msg.String() != "ctrl+c" {
+			return m.updateOverlay(msg)
+		}
+		gg := m.pendingG && msg.String() == "g"
+		m.pendingG = msg.String() == "g" && !gg
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
@@ -77,24 +91,61 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m = m.move(+1)
 		case "k":
 			m = m.move(-1)
+		case "g":
+			if gg {
+				m = m.moveTo(0)
+			}
+		case "G":
+			m = m.moveTo(m.paneLength() - 1)
+		case "ctrl+d":
+			m = m.move(m.halfPage())
+		case "ctrl+u":
+			m = m.move(-m.halfPage())
+		case "?":
+			m.overlay = helpOverlay{}
 		}
 	}
 	return m, nil
 }
 
 // move moves the selection in the focused pane by delta, staying within the
-// pane. A new Epics pane selection starts the Issues pane at its first row.
+// pane.
 func (m Model) move(delta int) Model {
+	if m.focus == epicsPane {
+		return m.moveTo(m.selectedEpic + delta)
+	}
+	return m.moveTo(m.selectedIssue + delta)
+}
+
+// moveTo selects the entry at index in the focused pane, or the nearest end
+// when index is outside it. A new Epics pane selection starts the Issues pane
+// at its first row.
+func (m Model) moveTo(index int) Model {
 	// The outer max keeps the selection on the first entry while the pane is
 	// empty, as it is before the snapshot loads.
 	switch m.focus {
 	case epicsPane:
-		m.selectedEpic = max(min(m.selectedEpic+delta, len(m.epics())-1), 0)
+		m.selectedEpic = max(min(index, len(m.epics())-1), 0)
 		m.selectedIssue = 0
 	case issuesPane:
-		m.selectedIssue = max(min(m.selectedIssue+delta, len(m.issues())-1), 0)
+		m.selectedIssue = max(min(index, len(m.issues())-1), 0)
 	}
 	return m
+}
+
+// halfPage returns half the number of rows a pane shows in the terminal: its
+// height less the pane's top border, heading and bottom border. It is at
+// least one row, as it is before lazybd learns the terminal's size.
+func (m Model) halfPage() int {
+	return max((m.height-3)/2, 1)
+}
+
+// paneLength returns the number of entries in the focused pane.
+func (m Model) paneLength() int {
+	if m.focus == epicsPane {
+		return len(m.epics())
+	}
+	return len(m.issues())
 }
 
 // epics returns the Epics pane's entries.
@@ -114,6 +165,8 @@ func (m Model) issues() []tree.Row {
 // View renders the screen.
 func (m Model) View() tea.View {
 	switch {
+	case m.overlay != nil:
+		return tea.NewView(m.overlay.view())
 	case errors.Is(m.err, bd.ErrNotRunnable):
 		return tea.NewView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
