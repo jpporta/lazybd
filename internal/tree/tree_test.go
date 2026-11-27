@@ -16,29 +16,40 @@ func task(id, parent string) beads.Issue {
 	return beads.Issue{ID: id, Type: "task", Status: "open", Parent: parent}
 }
 
-// rowIDs returns each row's id, indented two spaces per level of depth.
-func rowIDs(rows []tree.Row) []string {
+func closedTask(id, parent string) beads.Issue {
+	issue := task(id, parent)
+	issue.Status, issue.Closed = "closed", true
+	return issue
+}
+
+// ids returns each entry's id, "(no epic)" for the No-epic Issues entry, with
+// " ›" after a Drillable entry.
+func ids(entries []tree.Entry) []string {
 	var out []string
-	for _, row := range rows {
-		indent := ""
-		for range row.Depth {
-			indent += "  "
+	for _, entry := range entries {
+		id := entry.Issue.ID
+		if entry.NoEpic {
+			id = "(no epic)"
 		}
-		out = append(out, indent+row.Issue.ID)
+		if entry.Drillable {
+			id += " ›"
+		}
+		out = append(out, id)
 	}
 	return out
 }
 
-func epicIDs(entries []tree.EpicEntry) []string {
-	var out []string
+// find returns the entry of entries with id, failing the test when there is
+// none.
+func find(t *testing.T, entries []tree.Entry, id string) tree.Entry {
+	t.Helper()
 	for _, entry := range entries {
-		if entry.NoEpic {
-			out = append(out, "(no epic)")
-			continue
+		if entry.Issue.ID == id || (entry.NoEpic && id == "(no epic)") {
+			return entry
 		}
-		out = append(out, entry.Epic.ID)
 	}
-	return out
+	t.Fatalf("no entry %s in %q", id, ids(entries))
+	return tree.Entry{}
 }
 
 func TestIdsAreOrderedByEachNumericSegment(t *testing.T) {
@@ -55,24 +66,20 @@ func TestIdsAreOrderedByEachNumericSegment(t *testing.T) {
 		task("x.1", "x"),
 	}}
 
-	epics := tree.Epics(snap)
-	if got, want := epicIDs(epics), []string{"p.2", "p.10", "x"}; !slices.Equal(got, want) {
-		t.Errorf("Epics pane = %q, want %q", got, want)
+	top := tree.Top(snap)
+	if got, want := ids(top), []string{"p.2", "p.10", "x ›"}; !slices.Equal(got, want) {
+		t.Errorf("top level = %q, want %q", got, want)
 	}
-
-	got := rowIDs(tree.Issues(snap, epics[2]))
-	want := []string{"x.1", "x.2", "  x.2.9", "  x.2.10", "x.10"}
-	if !slices.Equal(got, want) {
-		t.Errorf("Issues pane = %q, want %q", got, want)
+	x := tree.Children(snap, find(t, top, "x"))
+	if got, want := ids(x), []string{"x.1", "x.2 ›", "x.10"}; !slices.Equal(got, want) {
+		t.Errorf("x lists %q, want %q", got, want)
+	}
+	if got, want := ids(tree.Children(snap, find(t, x, "x.2"))), []string{"x.2.9", "x.2.10"}; !slices.Equal(got, want) {
+		t.Errorf("x.2 lists %q, want %q", got, want)
 	}
 }
 
-func TestTheNoEpicEntryListsNoEpicIssuesAsATreeBeneathTheirParents(t *testing.T) {
-	closedTask := func(id, parent string) beads.Issue {
-		issue := task(id, parent)
-		issue.Status, issue.Closed = "closed", true
-		return issue
-	}
+func TestTheNoEpicEntryListsTheTopLevelNoEpicIssues(t *testing.T) {
 	snap := beads.Snapshot{Issues: []beads.Issue{
 		epic("e", ""),
 		task("e.1", "e"),
@@ -84,21 +91,39 @@ func TestTheNoEpicEntryListsNoEpicIssuesAsATreeBeneathTheirParents(t *testing.T)
 		closedTask("c", ""),
 		task("c.1", "c"),
 		task("m", ""),
+		closedTask("z", ""),
 	}}
 
-	epics := tree.Epics(snap)
-	if got, want := epicIDs(epics), []string{"e", "(no epic)"}; !slices.Equal(got, want) {
-		t.Fatalf("Epics pane = %q, want %q", got, want)
+	top := tree.Top(snap)
+	if got, want := ids(top), []string{"e ›", "(no epic) ›"}; !slices.Equal(got, want) {
+		t.Fatalf("top level = %q, want %q", got, want)
 	}
-	if got := epics[1]; got.Closed != 2 || got.Total != 7 {
-		t.Errorf("(no epic) progress = %d/%d, want 2/7", got.Closed, got.Total)
+	noEpic := find(t, top, "(no epic)")
+	if noEpic.Closed != 3 || noEpic.Total != 8 {
+		t.Errorf("(no epic) progress = %d/%d, want 3/8", noEpic.Closed, noEpic.Total)
 	}
 
-	// The Closed c stays above its Child that is not Closed, the Closed leaf
-	// n.2 is hidden, and nothing beneath the Epic e appears.
-	got := rowIDs(tree.Issues(snap, epics[1]))
-	want := []string{"c", "  c.1", "m", "n", "  n.1", "    n.1.1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("Issues pane = %q, want %q", got, want)
+	// The Closed c stays because its Child is not Closed; the Closed z has no
+	// such Child and is hidden. Nothing beneath the Epic e appears.
+	listed := tree.Children(snap, noEpic)
+	if got, want := ids(listed), []string{"c ›", "m", "n ›"}; !slices.Equal(got, want) {
+		t.Errorf("(no epic) lists %q, want %q", got, want)
+	}
+	// The Closed leaf n.2 is hidden.
+	if got, want := ids(tree.Children(snap, find(t, listed, "n"))), []string{"n.1 ›"}; !slices.Equal(got, want) {
+		t.Errorf("n lists %q, want %q", got, want)
+	}
+}
+
+func TestAnEntryWhoseChildrenAreAllHiddenIsNotDrillable(t *testing.T) {
+	snap := beads.Snapshot{Issues: []beads.Issue{
+		epic("e", ""),
+		task("e.1", "e"),
+		closedTask("e.1.1", "e.1"),
+	}}
+
+	e := find(t, tree.Top(snap), "e")
+	if got, want := ids(tree.Children(snap, e)), []string{"e.1"}; !slices.Equal(got, want) {
+		t.Errorf("e lists %q, want %q", got, want)
 	}
 }

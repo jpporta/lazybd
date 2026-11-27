@@ -1,5 +1,5 @@
-// Package tree turns a beads Snapshot into what the panes show. It is pure
-// logic: no bd, no rendering.
+// Package tree turns a beads Snapshot into the listings lazybd shows. It is
+// pure logic: no bd, no rendering.
 package tree
 
 import (
@@ -11,86 +11,83 @@ import (
 	"github.com/jpporta/lazybd/internal/beads"
 )
 
-// EpicEntry is one entry of the Epics pane: a Top-level Epic, or the
-// No-epic Issues entry, listed as "(no epic)".
-type EpicEntry struct {
-	// Epic is the Top-level Epic; zero for the No-epic Issues entry.
-	Epic beads.Issue
+// Entry is one row of a listing: an Issue, or, at the top level, the No-epic
+// Issues entry, listed as "(no epic)".
+type Entry struct {
+	// Issue is the entry's Issue; zero for the No-epic Issues entry.
+	Issue beads.Issue
 	// NoEpic marks the No-epic Issues entry.
 	NoEpic bool
+	// Drillable reports whether drilling into the entry lists anything: some
+	// Issue beneath it is not Closed. An entry whose Children are all Closed
+	// is not Drillable.
+	Drillable bool
 	// Closed and Total count the entry's descendants (for the No-epic Issues
 	// entry, the No-epic Issues themselves) at every depth, Closed ones
 	// included.
 	Closed, Total int
 }
 
-// Epics returns the Epics pane's entries: every Top-level Epic ordered by id
-// (see compareIDs).
-// Closed Issues are hidden, so a Top-level Epic is left out when it and all its
-// descendants are Closed.
-func Epics(snap beads.Snapshot) []EpicEntry {
+// Top returns the top-level listing: every Top-level Epic ordered by id (see
+// compareIDs), then the No-epic Issues entry. Closed Issues are hidden, so a
+// Top-level Epic is left out when it and all its descendants are Closed, and
+// the No-epic Issues entry when every No-epic Issue is.
+func Top(snap beads.Snapshot) []Entry {
 	children := childrenByParent(snap)
-	var entries []EpicEntry
+	var entries []Entry
 	for _, issue := range snap.Issues {
-		if !issue.IsEpic() || issue.Parent != "" {
-			continue
-		}
-		entry := EpicEntry{Epic: issue}
-		entry.Closed, entry.Total = progress(descendants(children, issue.ID))
-		if !issue.Closed || entry.Closed < entry.Total {
-			entries = append(entries, entry)
+		if issue.IsEpic() && issue.Parent == "" {
+			if entry, visible := newEntry(children, issue); visible {
+				entries = append(entries, entry)
+			}
 		}
 	}
-	slices.SortFunc(entries, func(a, b EpicEntry) int { return byID(a.Epic, b.Epic) })
+	slices.SortFunc(entries, func(a, b Entry) int { return byID(a.Issue, b.Issue) })
 
-	noEpic := EpicEntry{NoEpic: true}
+	noEpic := Entry{NoEpic: true}
 	noEpic.Closed, noEpic.Total = progress(noEpicIssues(snap))
 	if noEpic.Closed < noEpic.Total {
+		// An Issue that is not Closed is listed, or its top-level ancestor is.
+		noEpic.Drillable = true
 		entries = append(entries, noEpic)
 	}
 	return entries
 }
 
-// Row is one row of the Issues pane.
-type Row struct {
-	Issue beads.Issue
-	// Depth is how far beneath the pane's top level the Issue sits: 0 for a
-	// Child of the selected Epic or a No-epic Issue without a parent.
-	Depth int
-}
-
-// Issues returns the Issues pane's rows for entry: the descendants of its
-// Epic, or the No-epic Issues, as a tree in depth-first order with siblings
-// ordered by id (see compareIDs). Closed Issues are hidden, except a Closed Issue with a
-// descendant that is not Closed, so no Issue appears without its ancestors.
-func Issues(snap beads.Snapshot, entry EpicEntry) []Row {
+// Children returns the listing beneath parent: its Children, or for the
+// No-epic Issues entry the No-epic Issues without a parent, ordered by id
+// (see compareIDs). Closed Issues are hidden, except a Closed Issue with a
+// descendant that is not Closed, so no Issue is unreachable.
+func Children(snap beads.Snapshot, parent Entry) []Entry {
 	children := childrenByParent(snap)
-	var roots []beads.Issue
-	if entry.NoEpic {
+	var issues []beads.Issue
+	if parent.NoEpic {
 		for _, issue := range noEpicIssues(snap) {
 			if issue.Parent == "" {
-				roots = append(roots, issue)
+				issues = append(issues, issue)
 			}
 		}
-		slices.SortFunc(roots, byID)
+		slices.SortFunc(issues, byID)
 	} else {
-		roots = children[entry.Epic.ID]
+		issues = children[parent.Issue.ID]
 	}
 
-	var rows []Row
-	var walk func(issues []beads.Issue, depth int)
-	walk = func(issues []beads.Issue, depth int) {
-		for _, issue := range issues {
-			closed, total := progress(descendants(children, issue.ID))
-			if issue.Closed && closed == total {
-				continue
-			}
-			rows = append(rows, Row{Issue: issue, Depth: depth})
-			walk(children[issue.ID], depth+1)
+	var entries []Entry
+	for _, issue := range issues {
+		if entry, visible := newEntry(children, issue); visible {
+			entries = append(entries, entry)
 		}
 	}
-	walk(roots, 0)
-	return rows
+	return entries
+}
+
+// newEntry returns issue's entry and whether it is visible: not Closed, or
+// with a descendant that is not Closed.
+func newEntry(children map[string][]beads.Issue, issue beads.Issue) (entry Entry, visible bool) {
+	entry = Entry{Issue: issue}
+	entry.Closed, entry.Total = progress(descendants(children, issue.ID))
+	entry.Drillable = entry.Closed < entry.Total
+	return entry, !issue.Closed || entry.Drillable
 }
 
 func byID(a, b beads.Issue) int { return compareIDs(a.ID, b.ID) }
