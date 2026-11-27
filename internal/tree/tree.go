@@ -19,8 +19,8 @@ type Entry struct {
 	// NoEpic marks the No-epic Issues entry.
 	NoEpic bool
 	// Drillable reports whether drilling into the entry lists anything: some
-	// Issue beneath it is not Closed. An entry whose Children are all Closed
-	// is not Drillable.
+	// Issue beneath it passes the Filter. An entry whose Children are all
+	// hidden is not Drillable.
 	Drillable bool
 	// Closed and Total count the entry's descendants (for the No-epic Issues
 	// entry, the No-epic Issues themselves) at every depth, Closed ones
@@ -28,37 +28,58 @@ type Entry struct {
 	Closed, Total int
 }
 
-// Top returns the top-level listing: every Top-level Epic ordered by id (see
-// compareIDs), then the No-epic Issues entry. Closed Issues are hidden, so a
-// Top-level Epic is left out when it and all its descendants are Closed, and
-// the No-epic Issues entry when every No-epic Issue is.
-func Top(snap beads.Snapshot) []Entry {
+// Filter decides which Issues a listing shows. The zero Filter hides Closed
+// Issues and nothing else.
+type Filter struct {
+	// ShowClosed shows Closed Issues too.
+	ShowClosed bool
+	// Text, when not empty, shows only the Issues whose id or title contains
+	// it, ignoring case.
+	Text string
+}
+
+// passes reports whether issue passes every part of f.
+func (f Filter) passes(issue beads.Issue) bool {
+	if issue.Closed && !f.ShowClosed {
+		return false
+	}
+	text := strings.ToLower(f.Text)
+	return strings.Contains(strings.ToLower(issue.ID), text) ||
+		strings.Contains(strings.ToLower(issue.Title), text)
+}
+
+// Top returns the top-level listing under filter: every Top-level Epic
+// ordered by id (see compareIDs), then the No-epic Issues entry. A Top-level
+// Epic is left out when neither it nor any of its descendants passes filter,
+// and the No-epic Issues entry when no No-epic Issue does.
+func Top(snap beads.Snapshot, filter Filter) []Entry {
 	children := childrenByParent(snap)
 	var entries []Entry
 	for _, issue := range snap.Issues {
 		if issue.IsEpic() && issue.Parent == "" {
-			if entry, visible := newEntry(children, issue); visible {
+			if entry, visible := newEntry(children, issue, filter); visible {
 				entries = append(entries, entry)
 			}
 		}
 	}
 	slices.SortFunc(entries, func(a, b Entry) int { return byID(a.Issue, b.Issue) })
 
+	issues := noEpicIssues(snap)
 	noEpic := Entry{NoEpic: true}
-	noEpic.Closed, noEpic.Total = progress(noEpicIssues(snap))
-	if noEpic.Closed < noEpic.Total {
-		// An Issue that is not Closed is listed, or its top-level ancestor is.
+	noEpic.Closed, noEpic.Total = progress(issues)
+	// An Issue that passes is listed, or its top-level ancestor is.
+	if slices.ContainsFunc(issues, filter.passes) {
 		noEpic.Drillable = true
 		entries = append(entries, noEpic)
 	}
 	return entries
 }
 
-// Children returns the listing beneath parent: its Children, or for the
-// No-epic Issues entry the No-epic Issues without a parent, ordered by id
-// (see compareIDs). Closed Issues are hidden, except a Closed Issue with a
-// descendant that is not Closed, so no Issue is unreachable.
-func Children(snap beads.Snapshot, parent Entry) []Entry {
+// Children returns the listing beneath parent under filter: its Children, or
+// for the No-epic Issues entry the No-epic Issues without a parent, ordered
+// by id (see compareIDs). An Issue that fails filter is hidden unless one of
+// its descendants passes, so drilling in leads to every Issue that passes.
+func Children(snap beads.Snapshot, parent Entry, filter Filter) []Entry {
 	children := childrenByParent(snap)
 	var issues []beads.Issue
 	if parent.NoEpic {
@@ -74,20 +95,21 @@ func Children(snap beads.Snapshot, parent Entry) []Entry {
 
 	var entries []Entry
 	for _, issue := range issues {
-		if entry, visible := newEntry(children, issue); visible {
+		if entry, visible := newEntry(children, issue, filter); visible {
 			entries = append(entries, entry)
 		}
 	}
 	return entries
 }
 
-// newEntry returns issue's entry and whether it is visible: not Closed, or
-// with a descendant that is not Closed.
-func newEntry(children map[string][]beads.Issue, issue beads.Issue) (entry Entry, visible bool) {
+// newEntry returns issue's entry under filter and whether it is visible:
+// passing filter, or with a descendant that does.
+func newEntry(children map[string][]beads.Issue, issue beads.Issue, filter Filter) (entry Entry, visible bool) {
 	entry = Entry{Issue: issue}
-	entry.Closed, entry.Total = progress(descendants(children, issue.ID))
-	entry.Drillable = entry.Closed < entry.Total
-	return entry, !issue.Closed || entry.Drillable
+	below := descendants(children, issue.ID)
+	entry.Closed, entry.Total = progress(below)
+	entry.Drillable = slices.ContainsFunc(below, filter.passes)
+	return entry, entry.Drillable || filter.passes(issue)
 }
 
 func byID(a, b beads.Issue) int { return compareIDs(a.ID, b.ID) }
@@ -115,8 +137,7 @@ func compareSegments(a, b string) int {
 	return cmp.Compare(a, b)
 }
 
-// progress counts how many of issues are Closed out of the total. Fewer Closed
-// than total means at least one of them is visible.
+// progress counts how many of issues are Closed out of the total.
 func progress(issues []beads.Issue) (closed, total int) {
 	for _, issue := range issues {
 		if issue.Closed {

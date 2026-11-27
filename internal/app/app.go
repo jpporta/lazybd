@@ -40,6 +40,10 @@ type Model struct {
 	path []level
 	// position is where the current listing is.
 	position
+	// filter decides which Issues the listings show.
+	filter tree.Filter
+	// typing is set while the text filter takes key presses as text.
+	typing bool
 	// pendingG is set by a g press, so that a second g completes gg.
 	pendingG bool
 	// width and height are the terminal's size in columns and rows.
@@ -132,6 +136,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // and ? act in both views, and any other key goes to the view shown.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
+	if m.typing && key != "ctrl+c" {
+		m.pendingG = false
+		return m.typeFilter(msg), nil
+	}
 	p := press{key: key, gg: m.pendingG && key == "g"}
 	m.pendingG = key == "g" && !p.gg
 	// ctrl+c quits even from an overlay.
@@ -172,8 +180,52 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		if entry, ok := m.cursorEntry(); ok && !entry.NoEpic {
 			return m.openDetail(entry.Issue.ID)
 		}
+	case "c":
+		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
+	case "/":
+		m.typing = true
+	case "esc":
+		m = m.refilter(func(f *tree.Filter) { f.Text = "" })
 	}
 	return m, nil
+}
+
+// typeFilter handles a key press while the text filter is open: the
+// listing narrows as each character is typed or deleted, Enter keeps the
+// filter and gives keys back to the listing, and Esc clears and closes it.
+func (m Model) typeFilter(msg tea.KeyPressMsg) Model {
+	switch msg.String() {
+	case "enter":
+		m.typing = false
+	case "esc":
+		m.typing = false
+		m = m.refilter(func(f *tree.Filter) { f.Text = "" })
+	case "backspace":
+		m = m.refilter(func(f *tree.Filter) {
+			runes := []rune(f.Text)
+			f.Text = string(runes[:max(len(runes)-1, 0)])
+		})
+	default:
+		if msg.Text != "" {
+			m = m.refilter(func(f *tree.Filter) { f.Text += msg.Text })
+		}
+	}
+	return m
+}
+
+// refilter changes the filter with change, keeping the cursor on the row it
+// was on when that row is still listed, and otherwise on the nearest row.
+func (m Model) refilter(change func(*tree.Filter)) Model {
+	was, ok := m.cursorEntry()
+	change(&m.filter)
+	if ok {
+		for i, entry := range m.listing() {
+			if entryName(entry) == entryName(was) {
+				return m.moveTo(i)
+			}
+		}
+	}
+	return m.moveTo(m.cursor)
 }
 
 // motion returns where the motion key in p moves to from index from, in a
@@ -246,9 +298,9 @@ func (m Model) goUp() Model {
 // listing returns the current listing's rows.
 func (m Model) listing() []tree.Entry {
 	if len(m.path) == 0 {
-		return tree.Top(m.snapshot)
+		return tree.Top(m.snapshot, m.filter)
 	}
-	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry)
+	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry, m.filter)
 }
 
 // cursorEntry returns the row under the cursor, and false when the listing
@@ -366,7 +418,9 @@ func (m Model) statusLine(width int) string {
 	if m.repository != "" {
 		parts = append(parts, m.repository)
 	}
-	parts = append(parts, strings.Join(m.activeFilters(), ", "))
+	if filters := m.activeFilters(); len(filters) > 0 {
+		parts = append(parts, strings.Join(filters, ", "))
+	}
 	left := strings.Join(parts, " · ")
 	room := width - ansi.StringWidth(loaded) - 1
 	if room < 1 {
@@ -376,11 +430,24 @@ func (m Model) statusLine(width int) string {
 	return left + strings.Repeat(" ", width-ansi.StringWidth(left)-ansi.StringWidth(loaded)) + loaded
 }
 
-// activeFilters names each filter narrowing the view. Closed Issues are
-// always hidden for now, so that is the only one.
+// activeFilters names each filter narrowing the view. The text filter is
+// shown as typed after a "/", and ends in textCursor while it is open.
 func (m Model) activeFilters() []string {
-	return []string{"Closed hidden"}
+	var names []string
+	if !m.filter.ShowClosed {
+		names = append(names, "Closed hidden")
+	}
+	switch {
+	case m.typing:
+		names = append(names, "/"+m.filter.Text+textCursor)
+	case m.filter.Text != "":
+		names = append(names, "/"+m.filter.Text)
+	}
+	return names
 }
+
+// textCursor marks where typed text goes.
+const textCursor = "█"
 
 // fit cuts lines to a terminal of size: every line to its width, marking a
 // cut line with an ellipsis, so that no line wraps, and the lines to its
@@ -402,12 +469,19 @@ func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
 	width := m.size().width
+	if len(rows) == 0 && !m.loadedAt.IsZero() {
+		return []string{"  " + noMatch}
+	}
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
 		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width))
 	}
 	return lines
 }
+
+// noMatch is what an empty listing says, so it is not mistaken for a
+// failure to load.
+const noMatch = "no issues match"
 
 // rowLine renders one listing row in width columns: the cursor marker, then
 // for an Issue its status symbol, id, title, priority and Assignee, or

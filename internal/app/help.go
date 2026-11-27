@@ -32,7 +32,7 @@ var keyMap = []keyGroup{
 		{"h", "go up one level"},
 		{"-", "go up one level, or back from the detail page"},
 		{"Enter", "open the detail page of the row under the cursor"},
-		{"Esc", "close what is open on top"},
+		{"Esc", "close what is open on top, or clear the text filter"},
 	}},
 	{heading: "Actions", bindings: []binding{
 		{"a", "assign to Me, or unassign when assigned to Me"},
@@ -42,7 +42,7 @@ var keyMap = []keyGroup{
 		{"d", "close, or reopen a Closed Issue"},
 	}},
 	{heading: "Filters", bindings: []binding{
-		{"/", "filter the listing by id and title"},
+		{"/", "filter by id and title; Enter keeps it, Esc clears it"},
 		{"R", "show only Ready Issues"},
 		{"m", "show only Issues assigned to Me"},
 		{"f", "show only one status"},
