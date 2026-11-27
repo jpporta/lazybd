@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // binding is one line of the help overlay: a key and what it does.
@@ -54,17 +55,57 @@ var keyMap = []keyGroup{
 	}},
 }
 
-// helpOverlay lists every key binding. Esc or ? closes it.
-type helpOverlay struct{}
+// helpOverlay lists every key binding in a box. Esc or ? closes it. When
+// the list is taller than the terminal, the motion keys scroll it.
+type helpOverlay struct {
+	// offset is the index in helpLines of the first line shown.
+	offset int
+}
 
-func (h helpOverlay) update(key tea.KeyPressMsg) (overlay, tea.Cmd) {
+func (h helpOverlay) update(key tea.KeyPressMsg, gg bool, sz size) (overlay, tea.Cmd) {
 	if key.String() == "?" {
 		return nil, nil
+	}
+	rows := helpRows(sz)
+	if to, ok := motion(key.String(), gg, h.offset, len(helpLines), max(rows/2, 1)); ok {
+		h.offset = clampHelpOffset(to, rows)
 	}
 	return h, nil
 }
 
-func (helpOverlay) view() string {
+func (h helpOverlay) view(sz size) string {
+	rows := helpRows(sz)
+	title := "Help"
+	if rows < len(helpLines) {
+		title += " · j/k scroll"
+	}
+	offset := clampHelpOffset(h.offset, rows)
+	shown := helpLines[offset:min(offset+rows, len(helpLines))]
+	// The box's border and padding take four columns.
+	box := boxStyle.MaxWidth(sz.width)
+	lines := make([]string, len(shown))
+	for i, l := range shown {
+		lines[i] = ansi.Truncate(l, max(sz.width-4, 1), "…")
+	}
+	return box.Render(ansi.Truncate(headingStyle.Render(title), max(sz.width-4, 1), "…") + "\n" + strings.Join(lines, "\n"))
+}
+
+// helpRows returns how many lines of helpLines the help box shows in a
+// terminal of size sz: the rows left below its border and title. It is at
+// least one.
+func helpRows(sz size) int {
+	return max(sz.height-3, 1)
+}
+
+// clampHelpOffset returns offset, or the nearest offset that shows rows
+// lines without running past the end of helpLines.
+func clampHelpOffset(offset, rows int) int {
+	return max(min(offset, len(helpLines)-rows), 0)
+}
+
+// helpLines are the lines the help box lists below its title: each group of
+// bindings under its heading, then how to close help.
+var helpLines = func() []string {
 	width := 0
 	for _, group := range keyMap {
 		for _, b := range group.bindings {
@@ -78,6 +119,5 @@ func (helpOverlay) view() string {
 			lines = append(lines, fmt.Sprintf("  %-*s  %s", width, b.key, b.does))
 		}
 	}
-	lines = append(lines, "", "Esc or ? closes help")
-	return boxStyle.Render(headingStyle.Render("Help")+"\n"+strings.Join(lines, "\n")) + "\n"
-}
+	return append(lines, "", "Esc or ? closes help")
+}()

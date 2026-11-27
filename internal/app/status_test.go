@@ -42,6 +42,15 @@ func TestTheStatusLineShowsTheRepositoryAndWhenTheSnapshotWasLoaded(t *testing.T
 	}
 }
 
+func TestAtANarrowWidthTheStatusLineKeepsTheWholeLoadTime(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(30, 10)
+
+	if got := s.statusLine(); !strings.Contains(got, "14:05:09") {
+		t.Errorf("status line at 30 columns is %q, want it to keep the load time 14:05:09 whole", got)
+	}
+}
+
 func TestTheStatusLineSitsOnTheTerminalsLastRow(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(100, 20)

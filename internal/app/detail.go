@@ -121,7 +121,7 @@ func (m Model) detailView() []string {
 func detailLines(d beads.Detail, width int, md markdownRenderer) []string {
 	plain := lipgloss.NewStyle()
 	lines := wrap(headingStyle.Render(d.Title), width)
-	lines = append(lines, fmt.Sprintf("%s  %s  %s", d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain)))
+	lines = append(lines, sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, plain))...)
 
 	section := func(heading string, body []string) {
 		if len(body) > 0 {
@@ -162,7 +162,11 @@ func detailLines(d beads.Detail, width int, md markdownRenderer) []string {
 		field("Created", formatTime(d.CreatedAt)),
 		field("Updated", formatTime(d.UpdatedAt)),
 	)
-	section("Details", fields)
+	var details []string
+	for _, f := range fields {
+		details = append(details, wrap(f, width)...)
+	}
+	section("Details", details)
 	return lines
 }
 
@@ -173,6 +177,16 @@ func relatedLines(related []beads.Related, width int) []string {
 		lines = append(lines, wrap(fmt.Sprintf("%s  %s  %s", r.ID, r.Title, r.Status), width)...)
 	}
 	return lines
+}
+
+// sideBySide renders parts on one line, two spaces apart, when they fit in
+// width columns, and otherwise one part per line, so that no part is broken
+// in two: ids and Agent names contain hyphens that wrapping would break at.
+func sideBySide(width int, parts ...string) []string {
+	if line := strings.Join(parts, "  "); ansi.StringWidth(line) <= width {
+		return []string{line}
+	}
+	return parts
 }
 
 // field renders one line of the Details section.

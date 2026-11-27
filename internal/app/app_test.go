@@ -31,9 +31,6 @@ type session struct {
 	quit  bool
 	// width and height are the terminal size last sent by resize; 0 until then.
 	width, height int
-	// overflows names the ticket that will make an oversized screen fit; while
-	// set, screen skips its size check. Remove it when that ticket lands.
-	overflows string
 }
 
 // launch constructs the whole application around runner and runs its start-up
@@ -92,7 +89,7 @@ func (s *session) pressKey(key tea.KeyPressMsg) {
 func (s *session) screen() string {
 	s.t.Helper()
 	screen := ansi.Strip(s.model.View().Content)
-	if s.height == 0 || s.overflows != "" {
+	if s.height == 0 {
 		return screen
 	}
 	lines := strings.Split(screen, "\n")

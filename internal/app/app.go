@@ -132,12 +132,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // and ? act in both views, and any other key goes to the view shown.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
-	// ctrl+c quits even from an overlay.
-	if m.overlay != nil && key != "ctrl+c" {
-		return m.updateOverlay(msg)
-	}
 	gg := m.pendingG && key == "g"
 	m.pendingG = key == "g" && !gg
+	// ctrl+c quits even from an overlay.
+	if m.overlay != nil && key != "ctrl+c" {
+		return m.updateOverlay(msg, gg)
+	}
 	switch key {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -181,15 +181,21 @@ func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
 //	ctrl-d/ctrl-u from ± half a page
 //	gg / G        0 / last
 func (m Model) motion(key string, gg bool, from, last int) (target int, ok bool) {
+	return motion(key, gg, from, last, m.halfPage())
+}
+
+// motion is Model.motion for a view whose half page is halfPage rows, for
+// views such as help that are not as tall as a page.
+func motion(key string, gg bool, from, last, halfPage int) (target int, ok bool) {
 	switch {
 	case key == "j":
 		return from + 1, true
 	case key == "k":
 		return from - 1, true
 	case key == "ctrl+d":
-		return from + m.halfPage(), true
+		return from + halfPage, true
 	case key == "ctrl+u":
-		return from - m.halfPage(), true
+		return from - halfPage, true
 	case key == "g" && gg:
 		return 0, true
 	case key == "G":
@@ -287,7 +293,11 @@ func (m Model) halfPage() int {
 func (m Model) header() string {
 	var names []string
 	for _, up := range m.path {
-		names = append(names, entryText(up.entry, lipgloss.NewStyle(), issueIDText))
+		name := up.entry.Issue.ID
+		if up.entry.NoEpic {
+			name = noEpicName
+		}
+		names = append(names, name)
 	}
 	if m.detailOpen() {
 		return "/" + strings.Join(append(names, m.detail.id), "/") + detailMarker
@@ -298,20 +308,6 @@ func (m Model) header() string {
 // detailMarker ends the detail page's header.
 const detailMarker = " · detail"
 
-// entryText renders entry in style: noEpicName for the No-epic Issues entry,
-// and otherwise its Issue as issueText renders it.
-func entryText(entry tree.Entry, style lipgloss.Style, issueText func(beads.Issue, lipgloss.Style) string) string {
-	if entry.NoEpic {
-		return style.Render(noEpicName)
-	}
-	return issueText(entry.Issue, style)
-}
-
-// issueIDText renders issue's id in style.
-func issueIDText(issue beads.Issue, style lipgloss.Style) string {
-	return style.Render(issue.ID)
-}
-
 // noEpicName is how the No-epic Issues entry is shown.
 const noEpicName = "(no epic)"
 
@@ -319,7 +315,7 @@ const noEpicName = "(no epic)"
 func (m Model) View() tea.View {
 	switch {
 	case m.overlay != nil:
-		return tea.NewView(m.overlay.view())
+		return tea.NewView(strings.Join(fit(strings.Split(m.overlay.view(m.size()), "\n"), m.size()), "\n"))
 	case errors.Is(m.err, bd.ErrNotRunnable):
 		return tea.NewView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
@@ -340,15 +336,17 @@ func (m Model) View() tea.View {
 		lines = append(lines, "")
 	}
 	screen := append([]string{headingStyle.Render(m.header())}, lines...)
-	screen = append(screen, statusLineStyle.Render(m.statusLine()))
+	screen = append(screen, statusLineStyle.Render(m.statusLine(m.size().width)))
 	// No newline ends the last line: it would add a line below the rows the
 	// view fills and scroll the header off a full terminal.
-	return tea.NewView(strings.Join(fit(screen, m.size().width), "\n"))
+	return tea.NewView(strings.Join(fit(screen, m.size()), "\n"))
 }
 
-// statusLine describes what the view shows: the repository, the active
-// filters, and when the snapshot shown was loaded.
-func (m Model) statusLine() string {
+// statusLine describes what the view shows in width columns: the repository
+// and the active filters on the left, and when the snapshot shown was loaded
+// on the right. When they do not all fit, the left part is cut so the load
+// time stays whole.
+func (m Model) statusLine(width int) string {
 	loaded := "loading…"
 	if !m.loadedAt.IsZero() {
 		loaded = "loaded " + m.loadedAt.Format(time.TimeOnly)
@@ -357,8 +355,14 @@ func (m Model) statusLine() string {
 	if m.repository != "" {
 		parts = append(parts, m.repository)
 	}
-	parts = append(parts, strings.Join(m.activeFilters(), ", "), loaded)
-	return strings.Join(parts, " · ")
+	parts = append(parts, strings.Join(m.activeFilters(), ", "))
+	left := strings.Join(parts, " · ")
+	room := width - ansi.StringWidth(loaded) - 1
+	if room < 1 {
+		return loaded
+	}
+	left = ansi.Truncate(left, room, "…")
+	return left + strings.Repeat(" ", width-ansi.StringWidth(left)-ansi.StringWidth(loaded)) + loaded
 }
 
 // activeFilters names each filter narrowing the view. Closed Issues are
@@ -367,36 +371,81 @@ func (m Model) activeFilters() []string {
 	return []string{"Closed hidden"}
 }
 
-// fit cuts every line to width columns, marking a cut line with an ellipsis,
-// so that no line wraps in the terminal.
-func fit(lines []string, width int) []string {
+// fit cuts lines to a terminal of size: every line to its width, marking a
+// cut line with an ellipsis, so that no line wraps, and the lines to its
+// height, so that none scrolls the first off the top. Views lay themselves
+// out to fit; this keeps a terminal too small for that layout readable from
+// the top left.
+func fit(lines []string, sz size) []string {
+	lines = lines[:min(len(lines), sz.height)]
 	out := make([]string, len(lines))
 	for i, l := range lines {
-		out[i] = ansi.Truncate(l, width, "…")
+		out[i] = ansi.Truncate(l, sz.width, "…")
 	}
 	return out
 }
 
-// listingView renders the current listing's rows that fit below the header.
-// Top-level rows show their progress, and a Drillable row is marked.
+// listingView renders the current listing's rows that fit between the
+// header and the status line, each cut to the terminal's width.
 func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
+	width := m.size().width
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		entry := rows[i]
-		marker, style := rowMarker(i == m.cursor)
-		line := style.Render(marker) + entryText(entry, style, issueLine)
-		if top {
-			line += style.Render(fmt.Sprintf("  %d/%d", entry.Closed, entry.Total))
-		}
-		if entry.Drillable {
-			line += style.Render("  ›")
-		}
-		lines = append(lines, line)
+		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width))
 	}
 	return lines
 }
+
+// rowLine renders one listing row in width columns: the cursor marker, then
+// for an Issue its status symbol, id, title, priority and Assignee, or
+// noEpicName for the No-epic Issues entry. A top-level row shows its
+// progress, and a Drillable row is marked. When the row is too wide its
+// title is cut first, and left out when too little of it would show, so the
+// parts that tell rows apart stay on screen.
+func rowLine(entry tree.Entry, selected, top bool, width int) string {
+	marker, style := rowMarker(selected)
+	sep := style.Render("  ")
+	lead, title := style.Render(marker), ""
+	var tail []string
+	if entry.NoEpic {
+		lead += style.Render(noEpicName)
+	} else {
+		issue := entry.Issue
+		symbol := issue.StatusIcon
+		if symbol == "" {
+			symbol = "?"
+		}
+		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+issue.ID)
+		title = style.Render(issue.Title)
+		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, style))
+	}
+	if top {
+		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))
+	}
+	if entry.Drillable {
+		tail = append(tail, style.Render("›"))
+	}
+	line := lead
+	if title != "" {
+		room := width - ansi.StringWidth(lead+sep)
+		for _, part := range tail {
+			room -= ansi.StringWidth(sep + part)
+		}
+		if room >= minTitleWidth || room >= ansi.StringWidth(title) {
+			line += sep + ansi.Truncate(title, room, "…")
+		}
+	}
+	for _, part := range tail {
+		line += sep + part
+	}
+	return line
+}
+
+// minTitleWidth is the fewest columns a cut title is shown in: fewer would
+// show too little of it to recognise.
+const minTitleWidth = 8
 
 // rowMarker returns the marker that starts a listing row and the style the
 // row is drawn in: the row under the cursor is marked and highlighted.
@@ -432,18 +481,6 @@ var statusColours = map[string]string{
 	"closed":      "2",  // green
 	"pinned":      "6",  // cyan
 	"hooked":      "13", // bright magenta
-}
-
-// issueLine renders one Issue's listing row: status symbol, id, title,
-// priority and Assignee, with every part styled from base.
-func issueLine(issue beads.Issue, base lipgloss.Style) string {
-	symbol := issue.StatusIcon
-	if symbol == "" {
-		symbol = "?"
-	}
-	return statusStyle(issue.Status, base).Render(symbol) +
-		base.Render(fmt.Sprintf(" %s  %s  P%d  ", issue.ID, issue.Title, issue.Priority)) +
-		assigneeText(issue.Assignee, base)
 }
 
 // statusStyle returns base in status's colour, or base itself for a custom
