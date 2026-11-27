@@ -176,6 +176,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.refilter(func(f *tree.Filter) { f.Me = msg.name })
 	case statusPicked:
 		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
+	case closeConfirmed:
+		return m, m.closeIssue(msg)
 	case wrote:
 		return m.showWrite(msg)
 	case detailLoaded:
@@ -236,7 +238,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.pendingG = false
 		return m.typeFilter(msg), nil
 	}
-	p := press{key: key, gg: m.pendingG && key == "g"}
+	p := press{key: key, text: msg.Text, gg: m.pendingG && key == "g"}
 	m.pendingG = key == "g" && !p.gg
 	// ctrl+c quits even from an overlay.
 	if m.overlay != nil && key != "ctrl+c" {
@@ -261,7 +263,9 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // completes gg.
 type press struct {
 	key string
-	gg  bool
+	// text is what the key types, or "" for a key that types nothing.
+	text string
+	gg   bool
 }
 
 // listingKey handles a key press in a listing.
@@ -280,6 +284,8 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	case "a":
 		return m.toggleAssignedToMe()
+	case "d":
+		return m.closeOrReopen()
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
 	case "R":
