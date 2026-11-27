@@ -12,6 +12,48 @@ import (
 // seed-c: seed-a.1 and seed-a.2.1 are in progress, and seed-a.2.2 and seed-d
 // are blocked.
 
+// menuEntries returns the open status menu's entries in screen order, each
+// as its last word: the status's name, or "status" for "any status". It
+// skips the menu's border and title.
+func (s *session) menuEntries() []string {
+	s.t.Helper()
+	var out []string
+	lines := strings.Split(s.screen(), "\n")
+	for _, l := range lines[min(2, len(lines)):] {
+		words := strings.Fields(strings.Trim(strings.TrimSpace(l), "│"))
+		if len(words) > 0 && !strings.HasPrefix(words[0], "╰") {
+			out = append(out, words[len(words)-1])
+		}
+	}
+	return out
+}
+
+func TestTheStatusMenusListBuiltInStatusesInLifecycleOrderThenCustomOnesByName(t *testing.T) {
+	builtIn := []string{"open", "in_progress", "blocked", "deferred", "closed", "pinned", "hooked"}
+	// The seeded custom statuses, which bd lists as configured: shipped,
+	// then awaiting.
+	custom := []string{"awaiting", "shipped"}
+	tests := []struct {
+		key  string
+		want []string
+	}{
+		{key: "f", want: slices.Concat([]string{"status"}, builtIn, custom)},
+		{key: "t", want: slices.Concat(builtIn, custom)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			s := launch(t, bdtest.SeededReplay(t))
+			s.resize(100, 20)
+
+			s.press(tt.key)
+
+			if got := s.menuEntries(); !slices.Equal(got, tt.want) {
+				t.Errorf("%s lists\n%q\nwant\n%q\nscreen:\n%s", tt.key, got, tt.want, s.screen())
+			}
+		})
+	}
+}
+
 func TestRShowsOnlyReadyIssuesWithTheirAncestors(t *testing.T) {
 	tests := []struct {
 		name string

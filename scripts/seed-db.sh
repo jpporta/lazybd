@@ -28,6 +28,9 @@
 #   seed-d      No-epic chore, unassigned, blocked by seed-c, with a
 #               description longer than a terminal is tall
 #
+# Custom statuses, configured out of name order: "shipped" (category done),
+# then "awaiting" (category frozen), which no Issue has.
+#
 # Me is the seeded repository's git user.name, "Dana Seed": with BEADS_ACTOR
 # unset, that is the string bd writes as assignee when the user claims an Issue.
 set -eu
@@ -69,7 +72,7 @@ case "$(bd where)" in
 	;;
 esac
 
-bd config set status.custom "shipped:done" >/dev/null
+bd config set status.custom "shipped:done,awaiting:frozen" >/dev/null
 
 create() { bd create --silent "$@" >/dev/null; }
 

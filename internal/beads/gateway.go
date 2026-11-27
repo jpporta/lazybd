@@ -47,8 +47,8 @@ func (i Issue) IsEpic() bool { return i.Type == "epic" }
 // particular order, and the statuses the repository offers.
 type Snapshot struct {
 	Issues []Issue
-	// Statuses are the built-in statuses, then the custom ones, each in the
-	// order bd lists them.
+	// Statuses are the built-in statuses in lifecycleOrder, then the custom
+	// ones by name.
 	Statuses []Status
 }
 
@@ -369,8 +369,10 @@ type status struct {
 	Category string `json:"category"`
 }
 
-// statuses returns the repository's statuses: the built-in ones, then the
-// custom ones.
+// statuses returns the repository's statuses: the built-in ones in
+// lifecycleOrder, then the custom ones by name. A built-in status missing
+// from lifecycleOrder, from a later bd, comes last among the built-in ones,
+// by name.
 func (g Gateway) statuses(ctx context.Context) ([]status, error) {
 	var listed struct {
 		BuiltIn []status `json:"built_in_statuses"`
@@ -379,8 +381,22 @@ func (g Gateway) statuses(ctx context.Context) ([]status, error) {
 	if err := g.readJSON(ctx, &listed, "statuses", "--json"); err != nil {
 		return nil, err
 	}
+	rank := func(s status) int {
+		if i := slices.Index(lifecycleOrder, s.Name); i >= 0 {
+			return i
+		}
+		return len(lifecycleOrder)
+	}
+	slices.SortFunc(listed.BuiltIn, func(a, b status) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Name, b.Name))
+	})
+	slices.SortFunc(listed.Custom, func(a, b status) int { return cmp.Compare(a.Name, b.Name) })
 	return append(listed.BuiltIn, listed.Custom...), nil
 }
+
+// lifecycleOrder is the order the built-in statuses are offered in: an
+// Issue's way from open to closed, then the statuses outside that way.
+var lifecycleOrder = []string{"open", "in_progress", "blocked", "deferred", "closed", "pinned", "hooked"}
 
 // readJSON runs bd with args and decodes its standard output into v.
 func (g Gateway) readJSON(ctx context.Context, v any, args ...string) error {
