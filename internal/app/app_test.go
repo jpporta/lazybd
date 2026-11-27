@@ -315,7 +315,9 @@ func TestHAndLMoveFocusBetweenPanesAndTheFocusedPaneIsMarked(t *testing.T) {
 		{name: "l focuses the Issues pane", keys: "l", focused: "Issues"},
 		{name: "h focuses the Epics pane again", keys: "lh", focused: "Epics"},
 		{name: "h stops at the Epics pane", keys: "h", focused: "Epics"},
-		{name: "l stops at the Issues pane", keys: "ll", focused: "Issues"},
+		{name: "a second l focuses the Detail pane", keys: "ll", focused: "Detail"},
+		{name: "h from the Detail pane focuses the Issues pane", keys: "llh", focused: "Issues"},
+		{name: "l stops at the Detail pane", keys: "lll", focused: "Detail"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,7 +325,7 @@ func TestHAndLMoveFocusBetweenPanesAndTheFocusedPaneIsMarked(t *testing.T) {
 
 			s.press(tt.keys)
 
-			for _, heading := range []string{"Epics", "Issues"} {
+			for _, heading := range []string{"Epics", "Issues", "Detail"} {
 				_, focused, ok := s.pane(heading)
 				if !ok {
 					t.Fatalf("no %s pane on screen:\n%s", heading, s.screen())

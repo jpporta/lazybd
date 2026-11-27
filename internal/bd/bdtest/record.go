@@ -39,7 +39,7 @@ var seededIDs = []string{
 func showCommands(ids []string) [][]string {
 	cmds := make([][]string, 0, len(ids))
 	for _, id := range ids {
-		cmds = append(cmds, []string{"show", id, "--json", "--include-comments"})
+		cmds = append(cmds, []string{"show", id, "--json", "--include-comments", "--include-dependents", "--brief-deps"})
 	}
 	return cmds
 }

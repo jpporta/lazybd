@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/jpporta/lazybd/internal/bd"
 )
@@ -103,6 +105,138 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 		})
 	}
 	return snap, nil
+}
+
+// Detail is one Issue's full detail, as the detail pane shows it.
+type Detail struct {
+	ID     string
+	Title  string
+	Status string
+	Type   string
+	// Priority runs from 0, the most urgent, to 4.
+	Priority int
+	// Assignee is the Issue's one Assignee, or "" when it has none.
+	Assignee string
+	// Description and Notes are markdown, or "" when the Issue has none.
+	Description string
+	Notes       string
+	// Labels are in the order bd keeps them, which is sorted.
+	Labels []string
+	// ExternalRef is the Issue's external reference, or "".
+	ExternalRef string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	// BlockedBy are the Issues that block this one and Blocks the Issues it
+	// blocks, each in id order.
+	BlockedBy []Related
+	Blocks    []Related
+	// Comments are in the order they were made.
+	Comments []Comment
+}
+
+// Related is an Issue linked to another by a blocking relationship.
+type Related struct {
+	ID     string
+	Title  string
+	Status string
+}
+
+// Comment is one comment on an Issue.
+type Comment struct {
+	Author    string
+	Text      string
+	CreatedAt time.Time
+}
+
+// LoadDetail loads one Issue's full detail, comments included, with one bd
+// call.
+//
+// Outcomes:
+//
+//	the Issue exists            -> Detail, nil
+//	no Issue has id             -> error wrapping ErrCommandFailed, with bd's message
+//	no beads database           -> error wrapping ErrNoDatabase, with bd's message
+//	bd exits non-zero otherwise -> error wrapping ErrCommandFailed, with bd's message
+//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
+//	bd prints unexpected output -> error describing the decoding failure
+func (g Gateway) LoadDetail(ctx context.Context, id string) (Detail, error) {
+	// --include-dependents lists the Issues this one blocks; --brief-deps
+	// keeps each related Issue to the identity fields the detail shows.
+	var shown []shownIssue
+	if err := g.readJSON(ctx, &shown, "show", id, "--json", "--include-comments", "--include-dependents", "--brief-deps"); err != nil {
+		return Detail{}, fmt.Errorf("loading detail of %s: %w", id, err)
+	}
+	if len(shown) != 1 {
+		return Detail{}, fmt.Errorf("loading detail of %s: bd show printed %d Issues, want 1", id, len(shown))
+	}
+	s := shown[0]
+	d := Detail{
+		ID:          s.ID,
+		Title:       s.Title,
+		Status:      s.Status,
+		Type:        s.Type,
+		Priority:    s.Priority,
+		Assignee:    s.Assignee,
+		Description: s.Description,
+		Notes:       s.Notes,
+		Labels:      s.Labels,
+		ExternalRef: s.ExternalRef,
+		CreatedAt:   s.CreatedAt,
+		UpdatedAt:   s.UpdatedAt,
+		BlockedBy:   blocking(s.Dependencies),
+		Blocks:      blocking(s.Dependents),
+	}
+	for _, c := range s.Comments {
+		d.Comments = append(d.Comments, Comment{Author: c.Author, Text: c.Text, CreatedAt: c.CreatedAt})
+	}
+	// Stable, so comments made in the same second keep bd's order.
+	slices.SortStableFunc(d.Comments, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return d, nil
+}
+
+// shownIssue is one Issue as bd show --json prints it.
+type shownIssue struct {
+	ID           string         `json:"id"`
+	Title        string         `json:"title"`
+	Status       string         `json:"status"`
+	Type         string         `json:"issue_type"`
+	Priority     int            `json:"priority"`
+	Assignee     string         `json:"assignee"`
+	Description  string         `json:"description"`
+	Notes        string         `json:"notes"`
+	Labels       []string       `json:"labels"`
+	ExternalRef  string         `json:"external_ref"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	Dependencies []relatedIssue `json:"dependencies"`
+	Dependents   []relatedIssue `json:"dependents"`
+	Comments     []struct {
+		Author    string    `json:"author"`
+		Text      string    `json:"text"`
+		CreatedAt time.Time `json:"created_at"`
+	} `json:"comments"`
+}
+
+// relatedIssue is an Issue bd show --json lists as a dependency or a
+// dependent, with the kind of relationship joining them.
+type relatedIssue struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Type   string `json:"dependency_type"`
+}
+
+// blocking returns the related Issues joined by a blocking relationship, in id
+// order.
+func blocking(related []relatedIssue) []Related {
+	var out []Related
+	for _, r := range related {
+		if r.Type == "blocks" {
+			out = append(out, Related{ID: r.ID, Title: r.Title, Status: r.Status})
+		}
+	}
+	slices.SortFunc(out, func(a, b Related) int { return strings.Compare(a.ID, b.ID) })
+	return out
 }
 
 // listedIssue is one Issue as bd list --json prints it.

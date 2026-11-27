@@ -10,7 +10,8 @@
 #
 # Shapes produced (ids are fixed so tests and recordings can name them):
 #
-#   seed-a      Top-level Epic, open
+#   seed-a      Top-level Epic, open, with a markdown description (headings,
+#               a list and a code block)
 #   seed-a.1      task claimed by Me (in_progress)
 #   seed-a.2      Epic inside an Epic
 #   seed-a.2.1      task assigned to the Agent "go-backend-engineer", with comments
@@ -22,8 +23,9 @@
 #   seed-b.1      task, Closed
 #   seed-b.2      task, Closed
 #   seed-c      No-epic bug assigned to the person "Riley Reviewer", labelled,
-#               with an external reference and comments; blocks seed-d
-#   seed-d      No-epic chore, unassigned, blocked by seed-c
+#               with an external reference, notes and comments; blocks seed-d
+#   seed-d      No-epic chore, unassigned, blocked by seed-c, with a
+#               description longer than a terminal is tall
 #
 # Me is the seeded repository's git user.name, "Dana Seed": with BEADS_ACTOR
 # unset, that is the string bd writes as assignee when the user claims an Issue.
@@ -74,7 +76,13 @@ create --id seed-a -t epic -p 1 "Checkout redesign" \
 ## Goals
 
 - Fewer steps
-- Clearer errors"
+- Clearer errors
+
+## Rollout
+
+\`\`\`sh
+make deploy-checkout
+\`\`\`"
 create --parent seed-a -t task "Collapse address and payment steps"
 create --parent seed-a -t epic "Payment providers"
 create --parent seed-a.2 -t task "Add card provider"
@@ -90,11 +98,18 @@ create --parent seed-b -t task "Ship tour"
 create --id seed-c -t bug -p 0 -l ui,regression --external-ref gh-42 \
 	-a "Riley Reviewer" "Totals overflow on narrow screens" \
 	-d "The order total wraps under the button below 360px."
-create --id seed-d -t chore -p 4 "Update screenshots in the README"
+create --id seed-d -t chore -p 4 "Update screenshots in the README" \
+	-d "$(
+		printf 'Retake every screenshot in the README.\n\n'
+		for n in $(seq 1 40); do printf -- '- Screenshot %d\n' "$n"; done
+		printf '\nCommit them in one change.'
+	)"
 
 # Me claims an Issue the way the user would: no --actor, no BEADS_ACTOR.
 bd update seed-a.1 --claim >/dev/null
 bd update seed-a.2.1 --assignee go-backend-engineer --status in_progress >/dev/null
+
+bd update seed-c --notes "Only Safari is affected." >/dev/null
 
 bd dep add seed-a.2.2 seed-a.2.1 >/dev/null
 bd dep add seed-d seed-c >/dev/null

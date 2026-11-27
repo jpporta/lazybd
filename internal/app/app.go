@@ -30,10 +30,12 @@ type Model struct {
 	selectedIssue int
 	// pendingG is set by a g press, so that a second g completes gg.
 	pendingG bool
-	// height is the terminal's height in rows.
-	height int
+	// width and height are the terminal's size in columns and rows.
+	width, height int
 	// overlay is the view open on top of the panes, or nil when none is.
 	overlay overlay
+	// detail is what the detail pane shows.
+	detail detailState
 }
 
 // focus is the pane that j and k act on.
@@ -42,6 +44,7 @@ type focus int
 const (
 	epicsPane focus = iota
 	issuesPane
+	detailPane
 )
 
 // New returns the application reading beads through runner. ctx bounds every
@@ -71,8 +74,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m.snapshot, m.err = msg.snapshot, msg.err
+	case detailLoaded:
+		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
-		m.height = msg.Height
+		m.width, m.height = msg.Width, msg.Height
+		m = m.layoutDetail()
 	case tea.KeyPressMsg:
 		// ctrl+c quits even from an overlay.
 		if m.overlay != nil && msg.String() != "ctrl+c" {
@@ -80,13 +86,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		gg := m.pendingG && msg.String() == "g"
 		m.pendingG = msg.String() == "g" && !gg
+		if next, handled := m.detailKey(msg); handled {
+			return next, nil
+		}
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		case "h":
-			m.focus = epicsPane
+			m.focus = max(m.focus-1, epicsPane)
 		case "l":
-			m.focus = issuesPane
+			m.focus = min(m.focus+1, detailPane)
 		case "j":
 			m = m.move(+1)
 		case "k":
@@ -105,7 +114,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overlay = helpOverlay{}
 		}
 	}
-	return m, nil
+	return m.followSelection()
 }
 
 // move moves the selection in the focused pane by delta, staying within the
@@ -192,12 +201,16 @@ func (m Model) View() tea.View {
 		issueLines = append(issueLines, style.Render(marker)+issueLine(row, style))
 	}
 
-	// Both panes are as tall as the longer one, so their borders line up: a
+	// The panes are as tall as the longest one, so their borders line up: a
 	// heading line, the rows, and the top and bottom borders.
-	height := 1 + max(len(epicLines), len(issueLines)) + 2
+	height := 1 + max(len(epicLines), len(issueLines), m.detailShown()) + 2
+	if m.detail.zoomed {
+		return tea.NewView(m.detailView(m.detailRows()+3) + "\n")
+	}
 	return tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top,
 		pane("Epics", epicLines, height, m.focus == epicsPane),
 		pane("Issues", issueLines, height, m.focus == issuesPane),
+		m.detailView(height),
 	) + "\n")
 }
 
