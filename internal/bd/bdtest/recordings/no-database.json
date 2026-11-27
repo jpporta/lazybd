@@ -1,6 +1,17 @@
 [
   {
     "args": [
+      "create",
+      "--dry-run",
+      "--json",
+      "lazybd: who is Me"
+    ],
+    "stdout": "",
+    "stderr": "Error: no beads database found\nHint: run 'bd where' to inspect the resolved workspace, or 'bd init' to create a new database\n      or set BEADS_DIR to point to your .beads directory\n",
+    "exit_code": 1
+  },
+  {
+    "args": [
       "list",
       "--all",
       "--json",

@@ -1,6 +1,17 @@
 [
   {
     "args": [
+      "create",
+      "--dry-run",
+      "--json",
+      "lazybd: who is Me"
+    ],
+    "stdout": "{\n  \"created_at\": \"2026-01-01T00:00:00Z\",\n  \"created_by\": \"Dana Seed\",\n  \"id\": \"\",\n  \"issue_type\": \"task\",\n  \"owner\": \"dana.seed@example.invalid\",\n  \"priority\": 2,\n  \"schema_version\": 1,\n  \"status\": \"open\",\n  \"title\": \"lazybd: who is Me\",\n  \"updated_at\": \"2026-01-01T00:00:00Z\"\n}\n",
+    "stderr": "",
+    "exit_code": 0
+  },
+  {
+    "args": [
       "list",
       "--all",
       "--json",
