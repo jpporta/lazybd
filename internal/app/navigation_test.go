@@ -182,7 +182,9 @@ func TestEscInAListingDoesNothing(t *testing.T) {
 	}
 }
 
-// resize tells lazybd the terminal is now width by height cells.
+// resize tells lazybd the terminal is now width by height cells. From then
+// on, screen checks that every screen fits in that terminal.
 func (s *session) resize(width, height int) {
+	s.width, s.height = width, height
 	s.run(func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} })
 }

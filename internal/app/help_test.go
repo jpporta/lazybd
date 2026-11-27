@@ -110,6 +110,7 @@ func TestClosingHelpReturnsToTheListingWithTheCursorUnchanged(t *testing.T) {
 
 func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
+	s.overflows = "lazybd-dl6.6" // help runs past the bottom of a 7-row terminal
 	s.resize(120, 7)
 	s.press("ljl")
 	before := s.screen()

@@ -28,6 +28,11 @@ type session struct {
 	t     *testing.T
 	model tea.Model
 	quit  bool
+	// width and height are the terminal size last sent by resize; 0 until then.
+	width, height int
+	// overflows names the ticket that will make an oversized screen fit; while
+	// set, screen skips its size check. Remove it when that ticket lands.
+	overflows string
 }
 
 // launch constructs the whole application around runner and runs its start-up
@@ -80,9 +85,25 @@ func (s *session) pressKey(key tea.KeyPressMsg) {
 	s.run(func() tea.Msg { return key })
 }
 
-// screen returns the rendered screen as plain text.
+// screen returns the rendered screen as plain text. Once the test has sent a
+// terminal size, it also fails the test when the screen is taller or wider
+// than that terminal, since the terminal would scroll or wrap it.
 func (s *session) screen() string {
-	return ansi.Strip(s.model.View().Content)
+	s.t.Helper()
+	screen := ansi.Strip(s.model.View().Content)
+	if s.height == 0 || s.overflows != "" {
+		return screen
+	}
+	lines := strings.Split(screen, "\n")
+	if len(lines) > s.height {
+		s.t.Errorf("the screen is %d lines tall in a %dx%d terminal:\n%s", len(lines), s.width, s.height, screen)
+	}
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w > s.width {
+			s.t.Errorf("a screen line is %d cells wide in a %dx%d terminal: %q", w, s.width, s.height, l)
+		}
+	}
+	return screen
 }
 
 // line returns the screen line containing text, or "" when there is none.
