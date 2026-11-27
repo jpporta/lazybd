@@ -67,15 +67,14 @@ func (m Model) detailOpen() bool {
 	return m.detail.id != ""
 }
 
-// detailKey handles a key press on the detail page, given the key and
-// whether it completes gg: j and k scroll by a line, ctrl-d and ctrl-u by
-// half a page, gg and G go to the top and bottom, and - returns to the
-// listing. Every other key does nothing.
-func (m Model) detailKey(key string, gg bool) Model {
-	if to, ok := m.motion(key, gg, m.detail.offset, len(m.detail.lines)); ok {
+// detailKey handles a key press on the detail page: j and k scroll by a
+// line, ctrl-d and ctrl-u by half a page, gg and G go to the top and bottom,
+// and - returns to the listing. Every other key does nothing.
+func (m Model) detailKey(p press) Model {
+	if to, ok := motion(p, m.detail.offset, len(m.detail.lines), m.halfPage()); ok {
 		return m.scrollDetail(to)
 	}
-	if key == "-" {
+	if p.key == "-" {
 		m.detail = detailState{}
 	}
 	return m

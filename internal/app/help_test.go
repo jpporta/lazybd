@@ -110,7 +110,7 @@ func TestClosingHelpReturnsToTheListingWithTheCursorUnchanged(t *testing.T) {
 	}
 }
 
-func TestKeysOtherThanEscAndQuestionMarkDoNotActWhileHelpIsOpen(t *testing.T) {
+func TestKeysPressedInHelpDoNotActOnTheViewUnderneath(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(120, 7)
 	s.press("ljl")

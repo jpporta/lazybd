@@ -110,7 +110,10 @@ func (g Gateway) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 }
 
 // Repository returns the name of the repository bd finds from the directory
-// it runs in: the name of the directory holding the beads database.
+// it runs in: the name of the directory holding the beads database. When
+// BEADS_DIR points bd at a beads directory kept outside the repository, that
+// is the name of the directory holding it instead, since bd reports only the
+// beads directory and not the repository it serves.
 //
 // Outcomes:
 //

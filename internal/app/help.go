@@ -62,12 +62,12 @@ type helpOverlay struct {
 	offset int
 }
 
-func (h helpOverlay) update(key tea.KeyPressMsg, gg bool, sz size) (overlay, tea.Cmd) {
-	if key.String() == "?" {
+func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
+	if p.key == "?" {
 		return nil, nil
 	}
 	rows := helpRows(sz)
-	if to, ok := motion(key.String(), gg, h.offset, len(helpLines), max(rows/2, 1)); ok {
+	if to, ok := motion(p, h.offset, len(helpLines), max(rows/2, 1)); ok {
 		h.offset = clampHelpOffset(to, rows)
 	}
 	return h, nil
@@ -81,13 +81,13 @@ func (h helpOverlay) view(sz size) string {
 	}
 	offset := clampHelpOffset(h.offset, rows)
 	shown := helpLines[offset:min(offset+rows, len(helpLines))]
-	// The box's border and padding take four columns.
-	box := boxStyle.MaxWidth(sz.width)
-	lines := make([]string, len(shown))
-	for i, l := range shown {
-		lines[i] = ansi.Truncate(l, max(sz.width-4, 1), "…")
+	// inner is the columns left inside the box's border and padding.
+	inner := max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
+	lines := []string{ansi.Truncate(headingStyle.Render(title), inner, "…")}
+	for _, l := range shown {
+		lines = append(lines, ansi.Truncate(l, inner, "…"))
 	}
-	return box.Render(ansi.Truncate(headingStyle.Render(title), max(sz.width-4, 1), "…") + "\n" + strings.Join(lines, "\n"))
+	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
 }
 
 // helpRows returns how many lines of helpLines the help box shows in a

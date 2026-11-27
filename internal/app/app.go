@@ -132,11 +132,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // and ? act in both views, and any other key goes to the view shown.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
-	gg := m.pendingG && key == "g"
-	m.pendingG = key == "g" && !gg
+	p := press{key: key, gg: m.pendingG && key == "g"}
+	m.pendingG = key == "g" && !p.gg
 	// ctrl+c quits even from an overlay.
 	if m.overlay != nil && key != "ctrl+c" {
-		return m.updateOverlay(msg, gg)
+		return m.updateOverlay(p)
 	}
 	switch key {
 	case "q", "ctrl+c":
@@ -146,18 +146,24 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.detailOpen() {
-		return m.detailKey(key, gg), nil
+		return m.detailKey(p), nil
 	}
-	return m.listingKey(key, gg)
+	return m.listingKey(p)
 }
 
-// listingKey handles a key press in a listing, given the key and whether it
+// press is a key press as the views handle it: the key, and whether it
 // completes gg.
-func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
-	if to, ok := m.motion(key, gg, m.cursor, len(m.listing())-1); ok {
+type press struct {
+	key string
+	gg  bool
+}
+
+// listingKey handles a key press in a listing.
+func (m Model) listingKey(p press) (Model, tea.Cmd) {
+	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to), nil
 	}
-	switch key {
+	switch p.key {
 	case "l":
 		m = m.drillIn()
 	case "h", "-":
@@ -170,35 +176,29 @@ func (m Model) listingKey(key string, gg bool) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// motion returns where a motion key moves to from index from, in a view
-// whose last index is last, given whether the key completes gg, and false
-// when the key is not a motion. Both views use it: a listing moves its
-// cursor, the detail page its first line shown. The target may lie outside
-// the view; the caller clamps it.
+// motion returns where the motion key in p moves to from index from, in a
+// view whose last index is last and whose half page is halfPage rows, and
+// false when the key is not a motion. Every view uses it: a listing moves
+// its cursor, the detail page and help their first line shown. The target
+// may lie outside the view; the caller clamps it.
 //
 //	key           target
 //	j / k         from+1 / from-1
-//	ctrl-d/ctrl-u from ± half a page
+//	ctrl-d/ctrl-u from ± halfPage
 //	gg / G        0 / last
-func (m Model) motion(key string, gg bool, from, last int) (target int, ok bool) {
-	return motion(key, gg, from, last, m.halfPage())
-}
-
-// motion is Model.motion for a view whose half page is halfPage rows, for
-// views such as help that are not as tall as a page.
-func motion(key string, gg bool, from, last, halfPage int) (target int, ok bool) {
+func motion(p press, from, last, halfPage int) (target int, ok bool) {
 	switch {
-	case key == "j":
+	case p.key == "j":
 		return from + 1, true
-	case key == "k":
+	case p.key == "k":
 		return from - 1, true
-	case key == "ctrl+d":
+	case p.key == "ctrl+d":
 		return from + halfPage, true
-	case key == "ctrl+u":
+	case p.key == "ctrl+u":
 		return from - halfPage, true
-	case key == "g" && gg:
+	case p.key == "g" && p.gg:
 		return 0, true
-	case key == "G":
+	case p.key == "G":
 		return last, true
 	}
 	return 0, false
@@ -293,11 +293,7 @@ func (m Model) halfPage() int {
 func (m Model) header() string {
 	var names []string
 	for _, up := range m.path {
-		name := up.entry.Issue.ID
-		if up.entry.NoEpic {
-			name = noEpicName
-		}
-		names = append(names, name)
+		names = append(names, entryName(up.entry))
 	}
 	if m.detailOpen() {
 		return "/" + strings.Join(append(names, m.detail.id), "/") + detailMarker
@@ -310,6 +306,15 @@ const detailMarker = " · detail"
 
 // noEpicName is how the No-epic Issues entry is shown.
 const noEpicName = "(no epic)"
+
+// entryName returns how entry is named on screen: its Issue's id, or
+// noEpicName for the No-epic Issues entry.
+func entryName(entry tree.Entry) string {
+	if entry.NoEpic {
+		return noEpicName
+	}
+	return entry.Issue.ID
+}
 
 // View renders the screen.
 func (m Model) View() tea.View {
@@ -416,14 +421,14 @@ func rowLine(entry tree.Entry, selected, top bool, width int) string {
 	lead, title := style.Render(marker), ""
 	var tail []string
 	if entry.NoEpic {
-		lead += style.Render(noEpicName)
+		lead += style.Render(entryName(entry))
 	} else {
 		issue := entry.Issue
 		symbol := issue.StatusIcon
 		if symbol == "" {
 			symbol = "?"
 		}
-		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+issue.ID)
+		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
 		title = style.Render(issue.Title)
 		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, style))
 	}
