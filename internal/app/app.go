@@ -291,14 +291,10 @@ func (m Model) typeFilter(msg tea.KeyPressMsg) Model {
 func (m Model) refilter(change func(*tree.Filter)) Model {
 	was, ok := m.cursorEntry()
 	change(&m.filter)
-	if ok {
-		for i, entry := range m.listing() {
-			if entryName(entry) == entryName(was) {
-				return m.moveTo(i)
-			}
-		}
+	if !ok {
+		return m.moveTo(m.cursor)
 	}
-	return m.moveTo(m.cursor)
+	return m.moveToEntry(was, m.cursor)
 }
 
 // motion returns where the motion key in p moves to from index from, in a

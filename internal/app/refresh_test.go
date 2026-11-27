@@ -125,6 +125,22 @@ func TestAReloadLeavesTheViewAsItIs(t *testing.T) {
 	}
 }
 
+func TestAReloadKeepsTheActiveFilters(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(100, 12)
+	// Closed shown and the text filter "tour" leave only the all-Closed seed-b.
+	s.pressTyping("c/tour\r")
+
+	s.tick()
+
+	if got, want := s.listed(), []string{"seed-b ›"}; !slices.Equal(got, want) {
+		t.Errorf("after a reload the listing is %q, want %q\nscreen:\n%s", got, want, s.screen())
+	}
+	if got := s.statusLine(); !strings.Contains(got, "/tour") || strings.Contains(got, "Closed hidden") {
+		t.Errorf("after a reload the status line is %q, want the filters /tour and Closed shown", got)
+	}
+}
+
 // rKey is the r key, for pressHeld to hold a reload's result back.
 var rKey = tea.KeyPressMsg{Code: 'r', Text: "r"}
 
