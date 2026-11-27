@@ -43,6 +43,13 @@ type Model struct {
 	// repository is the name of the repository shown, or "" until bd has
 	// named it.
 	repository string
+	// me is the identity bd acts as, or "" until bd has named it; meErr is
+	// why bd could not.
+	me    string
+	meErr error
+	// message reports the outcome of the last action until the next key
+	// press.
+	message message
 	// path holds the listings above the current one, the top level first,
 	// each with the entry drilled into from it and where it was left.
 	path []level
@@ -104,10 +111,22 @@ type repositoryNamed struct {
 	name string
 }
 
-// Init loads the first snapshot and the repository's name, and starts the
-// refresh timer.
+// meNamed carries the identity bd acts as, or why bd could not name it.
+type meNamed struct {
+	me  string
+	err error
+}
+
+// Init loads the first snapshot, the repository's name and who Me is, and
+// starts the refresh timer.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.nameMe, m.nextTick())
+}
+
+// nameMe asks bd which identity it acts as.
+func (m Model) nameMe() tea.Msg {
+	me, err := m.gateway.Me(m.ctx)
+	return meNamed{me: me, err: err}
 }
 
 // loadSnapshot returns the command loading a snapshot for the given reload.
@@ -154,6 +173,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(reload, m.nextTick())
 	case repositoryNamed:
 		m.repository = msg.name
+	case meNamed:
+		m.me, m.meErr = msg.me, msg.err
+	case wrote:
+		return m.showWrite(msg)
 	case detailLoaded:
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
@@ -207,6 +230,7 @@ func sameEntry(a, b tree.Entry) bool {
 // and ? act in both views, and any other key goes to the view shown.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
+	m = m.say(message{})
 	if m.typing && key != "ctrl+c" {
 		m.pendingG = false
 		return m.typeFilter(msg), nil
@@ -253,6 +277,8 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		if entry, ok := m.cursorEntry(); ok && !entry.NoEpic {
 			return m.openDetail(entry.Issue.ID)
 		}
+	case "a":
+		return m.toggleAssignedToMe()
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
 	case "/":
@@ -384,10 +410,11 @@ func (m Model) cursorEntry() (tree.Entry, bool) {
 }
 
 // pageHeight returns how many rows a view shows between its header and the
-// status line. Until the terminal reports its size, that is for a terminal
-// defaultHeight rows tall. It is at least one row.
+// message and status line below it. Until the terminal reports its size,
+// that is for a terminal defaultHeight rows tall. It is at least one row.
 func (m Model) pageHeight() int {
-	return max(m.size().height-2, 1)
+	sz := m.size()
+	return max(sz.height-2-len(m.messageLines(sz.width)), 1)
 }
 
 // size returns the terminal's size, or defaultWidth by defaultHeight until
@@ -464,6 +491,7 @@ func (m Model) View() tea.View {
 		lines = append(lines, "")
 	}
 	screen := append([]string{headingStyle.Render(m.header())}, lines...)
+	screen = append(screen, m.messageLines(sz.width)...)
 	screen = append(screen, statusLineStyle.Render(m.statusLine(sz.width)))
 	return fittedView(screen, sz)
 }

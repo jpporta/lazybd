@@ -344,3 +344,85 @@ func (g Gateway) readJSON(ctx context.Context, v any, args ...string) error {
 	}
 	return nil
 }
+
+// meArgs previews, without creating it, an Issue created by Me: bd fills in
+// its creator with the identity it acts as, resolved as bd resolves it for
+// every write ($BEADS_ACTOR, else git user.name, else $USER). bd has no
+// command that prints that identity on its own.
+var meArgs = []string{"create", "--dry-run", "--json", "lazybd: who is Me"}
+
+// Me returns the identity bd acts as for the person running lazybd: the
+// Assignee bd writes when Me claims an Issue.
+//
+// Outcomes:
+//
+//	bd names its identity       -> Me, nil
+//	no beads database           -> error wrapping ErrNoDatabase, with bd's message
+//	bd exits non-zero otherwise -> error wrapping ErrCommandFailed, with bd's message
+//	bd cannot be run            -> error wrapping bd.ErrNotRunnable
+//	bd prints unexpected output -> error describing the decoding failure
+func (g Gateway) Me(ctx context.Context) (string, error) {
+	var preview struct {
+		CreatedBy string `json:"created_by"`
+	}
+	if err := g.readJSON(ctx, &preview, meArgs...); err != nil {
+		return "", fmt.Errorf("finding who Me is: %w", err)
+	}
+	if preview.CreatedBy == "" {
+		return "", errors.New("finding who Me is: bd named no identity")
+	}
+	return preview.CreatedBy, nil
+}
+
+// WriteError is a change bd refused. Message is bd's own explanation, fit to
+// show the user as it is.
+type WriteError struct {
+	// Args are the arguments bd ran with.
+	Args     []string
+	ExitCode int
+	// Message is the first line bd printed on standard error: bd repeats it
+	// in a summary below, which adds nothing.
+	Message string
+}
+
+func (e *WriteError) Error() string {
+	return fmt.Sprintf("bd %s: exit status %d: %s", strings.Join(e.Args, " "), e.ExitCode, e.Message)
+}
+
+// Unwrap makes a WriteError match ErrCommandFailed.
+func (e *WriteError) Unwrap() error { return ErrCommandFailed }
+
+// Assign makes assignee the one Assignee of the Issue with id, replacing any
+// other. It leaves the Issue's status as it is.
+//
+// Outcomes:
+//
+//	bd makes the change  -> nil
+//	bd refuses it        -> *WriteError with bd's message
+//	bd cannot be run     -> error wrapping bd.ErrNotRunnable
+func (g Gateway) Assign(ctx context.Context, id, assignee string) error {
+	return g.write(ctx, "update", id, "--assignee", assignee)
+}
+
+// Unassign leaves the Issue with id with no Assignee. Its outcomes are
+// Assign's.
+func (g Gateway) Unassign(ctx context.Context, id string) error {
+	return g.Assign(ctx, id, "")
+}
+
+// write runs a bd command that changes beads. What bd prints on success is
+// ignored: lazybd reloads the snapshot to see the change.
+func (g Gateway) write(ctx context.Context, args ...string) error {
+	res, err := g.runner.Run(ctx, args...)
+	if err != nil {
+		return fmt.Errorf("running bd %s: %w", strings.Join(args, " "), err)
+	}
+	if res.ExitCode == 0 {
+		return nil
+	}
+	message, _, _ := strings.Cut(strings.TrimSpace(string(res.Stderr)), "\n")
+	if message == "" {
+		message = fmt.Sprintf("bd exited with status %d", res.ExitCode)
+	}
+	return &WriteError{Args: slices.Clone(args), ExitCode: res.ExitCode, Message: message}
+}

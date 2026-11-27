@@ -15,6 +15,7 @@ import (
 // is recorded for SeededReplay. A test that needs another command adds it here
 // and regenerates the recordings; recordings are never edited by hand.
 var RecordedCommands = append([][]string{
+	{"create", "--dry-run", "--json", "lazybd: who is Me"},
 	{"list", "--all", "--json", "-n", "0"},
 	{"ready", "--json", "-n", "0"},
 	{"statuses", "--json"},
@@ -25,6 +26,7 @@ var RecordedCommands = append([][]string{
 // beads database is recorded for NoDatabaseReplay: the reads lazybd makes at
 // launch. Like RecordedCommands, they are regenerated, never edited by hand.
 var NoDatabaseCommands = [][]string{
+	{"create", "--dry-run", "--json", "lazybd: who is Me"},
 	{"list", "--all", "--json", "-n", "0"},
 	{"statuses", "--json"},
 	{"where", "--json"},
