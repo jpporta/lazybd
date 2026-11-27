@@ -20,13 +20,16 @@ import (
 	"github.com/jpporta/lazybd/internal/bd"
 )
 
+// refreshEvery is how often lazybd reloads the snapshot on its own.
+const refreshEvery = 3 * time.Second
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	// An empty Dir runs bd in the launch directory, so bd finds the
 	// repository's database from there as it does on the command line.
-	model := app.New(ctx, bd.Exec{}, time.Now)
+	model := app.New(ctx, bd.Exec{}, time.Now, refreshEvery)
 	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazybd:", err)
 		os.Exit(1)
