@@ -280,6 +280,10 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	case "a":
 		return m.toggleAssignedToMe()
+	case "t":
+		m = m.openStatusSetter()
+	case "p":
+		m = m.openPriorityPrompt()
 	case "c":
 		m = m.refilter(func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed })
 	case "R":
