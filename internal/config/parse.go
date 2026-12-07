@@ -42,7 +42,8 @@ func invalidTOML(err error) Warning {
 // parser applies a decoded file's settings to config, collecting a Warning
 // for each mistake.
 type parser struct {
-	// lines maps each key path in the file to the line it is first on.
+	// lines maps each key path in the file, as joinPath spells it, to the
+	// line it is first on.
 	lines    map[string]int
 	config   Config
 	warnings []Warning
@@ -50,20 +51,21 @@ type parser struct {
 
 // setting applies the top-level setting name, whose value is value.
 func (p *parser) setting(name string, value any) {
+	path := joinPath([]string{name})
 	switch name {
 	case "refresh_interval":
-		p.config.RefreshInterval = p.duration(name, value, p.config.RefreshInterval)
+		p.config.RefreshInterval = p.duration(path, value, p.config.RefreshInterval)
 	default:
 		kind := "setting"
 		if isTable(value) {
 			kind = "table"
 		}
-		p.warn(name, "unknown %s %q", kind, name)
+		p.warn(path, "unknown %s %q", kind, name)
 	}
 }
 
-// duration returns the positive duration value at path spells, or def,
-// with a Warning, when value is not one.
+// duration returns the positive duration value at path, as joinPath spells
+// it, spells, or def, with a Warning, when value is not one.
 func (p *parser) duration(path string, value any, def time.Duration) time.Duration {
 	s, ok := value.(string)
 	if !ok {
@@ -82,7 +84,7 @@ func (p *parser) duration(path string, value any, def time.Duration) time.Durati
 	return d
 }
 
-// warn adds a Warning about the key at path.
+// warn adds a Warning about the key at path, as joinPath spells it.
 func (p *parser) warn(path, format string, args ...any) {
 	p.warnings = append(p.warnings, Warning{Line: p.lines[path], Message: fmt.Sprintf(format, args...)})
 }
@@ -95,7 +97,8 @@ func (p *parser) inFileOrder(table map[string]any) []string {
 		names = append(names, name)
 	}
 	slices.SortFunc(names, func(a, b string) int {
-		return cmp.Or(cmp.Compare(p.lines[a], p.lines[b]), cmp.Compare(a, b))
+		lineA, lineB := p.lines[joinPath([]string{a})], p.lines[joinPath([]string{b})]
+		return cmp.Or(cmp.Compare(lineA, lineB), cmp.Compare(a, b))
 	})
 	return names
 }

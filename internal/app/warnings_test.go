@@ -38,6 +38,21 @@ func TestAMistakeInTheConfigIsShownCitingItsLine(t *testing.T) {
 			says:   `config.toml:2: unknown table "layout"`,
 		},
 		{
+			name:   "an unknown setting with a quoted key",
+			config: "# comment\n\"refresh interval\" = \"5s\"\n",
+			says:   `config.toml:2: unknown setting "refresh interval"`,
+		},
+		{
+			name:   "an unknown setting with a quoted key holding a dot",
+			config: "\n\n'x.y' = 1\n",
+			says:   `config.toml:3: unknown setting "x.y"`,
+		},
+		{
+			name:   "an unknown table with a quoted key",
+			config: "\n[\"my layout\"]\nside = true\n",
+			says:   `config.toml:2: unknown table "my layout"`,
+		},
+		{
 			name:   "a refresh interval that is not positive",
 			config: "\nrefresh_interval = \"0s\"\n",
 			says:   `config.toml:2: refresh_interval "0s" must be longer than zero`,
