@@ -92,6 +92,29 @@ func TestRAppliesTheReloadedRefreshInterval(t *testing.T) {
 	}
 }
 
+func TestRAppliesAShorterReloadedRefreshIntervalAtOnce(t *testing.T) {
+	t.Parallel()
+	replay := bdtest.SeededReplay(t)
+	s := launchWithConfig(t, replay, `refresh_interval = "40s"`)
+
+	s.editConfig(`refresh_interval = "1s"`)
+	s.press("R")
+
+	s.waitUntil(launchedAt.Add(time.Second))
+	if got := snapshotLoads(replay); got != 2 {
+		t.Errorf("1s after the reload to a 1s interval there were %d snapshot loads, want 2: the timer set for 40s still ran", got)
+	}
+	// The timer set for 40s fires too, but starts no second chain of
+	// refreshes beside the 1s one.
+	s.waitUntil(launchedAt.Add(40 * time.Second))
+	if got := snapshotLoads(replay); got != 41 {
+		t.Errorf("40s after the reload to a 1s interval there were %d snapshot loads, want 41", got)
+	}
+	if got := len(s.timers); got != 1 {
+		t.Errorf("40s after the reload %d refresh timers are pending, want 1", got)
+	}
+}
+
 func TestRAppliesTheReloadedThemeToTheOpenDetailPage(t *testing.T) {
 	t.Parallel()
 	s := launch(t, bdtest.SeededReplay(t))

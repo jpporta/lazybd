@@ -54,6 +54,9 @@ type session struct {
 	// there is no config file; configErr, when set, makes reading it fail.
 	config    *string
 	configErr error
+	// timers are when each refresh timer the application has set and the
+	// test has not yet fired with waitUntil will fire.
+	timers []time.Time
 }
 
 // launch constructs the whole application around runner, with no config
@@ -113,12 +116,18 @@ func (s *session) readConfig() (text string, found bool, err error) {
 	return *s.config, true, nil
 }
 
-// testClock is the session's clock. It runs no timers: tests refresh by
-// sending the tick message, after moving the clock on.
+// testClock is the session's clock. It runs no timers itself: it records
+// when each would fire, for waitUntil to fire them, and tests can also
+// refresh by sending the tick message with tickAt, after moving the clock
+// on.
 type testClock struct{ s *session }
 
-func (c testClock) Now() time.Time              { return c.s.clock }
-func (c testClock) After(time.Duration) tea.Cmd { return nil }
+func (c testClock) Now() time.Time { return c.s.clock }
+
+func (c testClock) After(d time.Duration) tea.Cmd {
+	c.s.timers = append(c.s.timers, c.s.clock.Add(d))
+	return nil
+}
 
 // copy is the clipboard writer the application copies through. It records
 // the clipboard command and the text rather than running the command.
