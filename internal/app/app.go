@@ -382,14 +382,14 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.updateOverlay(p)
 	}
 	switch {
-	case p.is(actQuit):
+	case p.is(config.QuitAction):
 		return m, tea.Quit
-	case p.is(actHelp):
+	case p.is(config.HelpAction):
 		m.overlay = newHelp(m.keys, m.helpGroups(), m.warnings, m.theme())
 		return m, nil
-	case p.is(actRefresh):
+	case p.is(config.RefreshAction):
 		return m.reload()
-	case p.is(actReloadConfig):
+	case p.is(config.ReloadConfigAction):
 		return m.reloadConfig()
 	}
 	if m.detailOpen() {
@@ -414,27 +414,27 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		}
 	}
 	switch {
-	case p.is(actDrillIn):
+	case p.is(config.DrillInAction):
 		m = m.drillIn()
-	case p.is(actGoUp):
+	case p.is(config.GoUpAction):
 		m = m.goUp()
-	case p.is(actOpenDetail):
+	case p.is(config.OpenDetailAction):
 		if issue, ok := m.actedOn(); ok {
 			return m.openDetail(issue.ID)
 		}
-	case p.is(actAssignToMe):
+	case p.is(config.AssignToMeAction):
 		return m.toggleAssignedToMe()
-	case p.is(actSetStatus):
+	case p.is(config.SetStatusAction):
 		m = m.openStatusSetter()
-	case p.is(actSetPriority):
+	case p.is(config.SetPriorityAction):
 		m = m.openPriorityPrompt()
-	case p.is(actCloseOrReopen):
+	case p.is(config.CloseOrReopenAction):
 		return m.closeOrReopen()
-	case p.is(actPickAssignee):
+	case p.is(config.PickAssigneeAction):
 		m = m.openAssigneePicker()
-	case p.is(actFilterStatus):
+	case p.is(config.FilterStatusAction):
 		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status, m.theme())
-	case p.is(actFilterText):
+	case p.is(config.FilterTextAction):
 		m.typing = true
 	}
 	return m, nil
@@ -443,10 +443,10 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 // filterChanges are the listing's actions that change the filter at once,
 // each with its change. In a listing, close_overlay clears the text filter.
 var filterChanges = map[action]func(*tree.Filter){
-	actToggleClosed: func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
-	actFilterReady:  func(f *tree.Filter) { f.Ready = !f.Ready },
-	actFilterMine:   func(f *tree.Filter) { f.Mine = !f.Mine },
-	actCloseOverlay: clearText,
+	config.ToggleClosedAction: func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
+	config.FilterReadyAction:  func(f *tree.Filter) { f.Ready = !f.Ready },
+	config.FilterMineAction:   func(f *tree.Filter) { f.Mine = !f.Mine },
+	config.CloseOverlayAction: clearText,
 }
 
 // clearText clears the text filter.
@@ -495,17 +495,17 @@ func (m Model) refilter(change func(*tree.Filter)) Model {
 //	top / bottom                  0 / last
 func motion(p press, from, last, halfPage int) (target int, ok bool) {
 	switch {
-	case p.is(actDown):
+	case p.is(config.DownAction):
 		return from + 1, true
-	case p.is(actUp):
+	case p.is(config.UpAction):
 		return from - 1, true
-	case p.is(actHalfPageDown):
+	case p.is(config.HalfPageDownAction):
 		return from + halfPage, true
-	case p.is(actHalfPageUp):
+	case p.is(config.HalfPageUpAction):
 		return from - halfPage, true
-	case p.is(actTop):
+	case p.is(config.TopAction):
 		return 0, true
-	case p.is(actBottom):
+	case p.is(config.BottomAction):
 		return last, true
 	}
 	return 0, false
@@ -806,7 +806,7 @@ const minTitleWidth = 8
 // quitHint says how to quit: with the first key quit is bound to, or with
 // ctrl-c, which always quits, when quit has no key.
 func (m Model) quitHint() string {
-	if keys := m.keys[actQuit]; len(keys) > 0 {
+	if keys := m.keys[config.QuitAction]; len(keys) > 0 {
 		return keyLabel(keys[0]) + " quit"
 	}
 	return keyLabel("ctrl+c") + " quit"

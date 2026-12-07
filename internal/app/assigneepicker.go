@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // assigneePicker is the picker A opens on an Issue: unassignedEntry, then
@@ -115,9 +117,9 @@ func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 		return nil, nil
 	case pr.key == "backspace":
 		p.query, p.cursor = dropLastRune(p.query), 0
-	case pr.key == "down" || pr.key == "ctrl+n" || pr.text == "" && pr.is(actDown):
+	case pr.key == "down" || pr.key == "ctrl+n" || pr.text == "" && pr.is(config.DownAction):
 		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
-	case pr.key == "up" || pr.key == "ctrl+p" || pr.text == "" && pr.is(actUp):
+	case pr.key == "up" || pr.key == "ctrl+p" || pr.text == "" && pr.is(config.UpAction):
 		p.cursor = max(p.cursor-1, 0)
 	case pr.text != "":
 		p.query, p.cursor = p.query+pr.text, 0

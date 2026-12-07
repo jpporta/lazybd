@@ -12,6 +12,7 @@ import (
 
 	"github.com/jpporta/lazybd/internal/agents"
 	"github.com/jpporta/lazybd/internal/beads"
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // detailState is the detail page: the detail of one Issue, laid out as
@@ -79,7 +80,7 @@ func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if cmd, ok := m.copyKey(p, m.detailIssue()); ok {
 		return m, cmd
 	}
-	if p.is(actBack) {
+	if p.is(config.BackAction) {
 		m.detail = detailState{}
 	}
 	return m, nil

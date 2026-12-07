@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // overlay is a view open on top of the listing or detail page, such as help.
@@ -32,7 +34,7 @@ type textInput interface {
 func (m Model) updateOverlay(p press) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	_, typing := m.overlay.(textInput)
-	if p.key == "esc" || p.is(actCloseOverlay) && (!typing || p.text == "") {
+	if p.key == "esc" || p.is(config.CloseOverlayAction) && (!typing || p.text == "") {
 		m.overlay = nil
 	} else {
 		m.overlay, cmd = m.overlay.update(p, m.size())

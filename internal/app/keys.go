@@ -12,41 +12,9 @@ import (
 
 // action is something a key does, named as the help screen groups it. Each
 // view decides what an action means there: back, for instance, acts only on
-// the detail page.
+// the detail page. An action holds one of the action names config declares,
+// such as config.DownAction, or a copy action's name.
 type action string
-
-// The actions a key can be bound to. A copy action is an action too, named
-// as the config file names it.
-const (
-	actDown         action = "down"
-	actUp           action = "up"
-	actTop          action = "top"
-	actBottom       action = "bottom"
-	actHalfPageDown action = "half_page_down"
-	actHalfPageUp   action = "half_page_up"
-	actDrillIn      action = "drill_in"
-	actGoUp         action = "go_up"
-	actBack         action = "back"
-	actOpenDetail   action = "open_detail"
-	actCloseOverlay action = "close_overlay"
-
-	actAssignToMe    action = "assign_to_me"
-	actPickAssignee  action = "pick_assignee"
-	actSetStatus     action = "set_status"
-	actSetPriority   action = "set_priority"
-	actCloseOrReopen action = "close_or_reopen"
-
-	actFilterText   action = "filter_text"
-	actFilterReady  action = "filter_ready"
-	actFilterMine   action = "filter_mine"
-	actFilterStatus action = "filter_status"
-	actToggleClosed action = "toggle_closed"
-
-	actRefresh      action = "refresh"
-	actReloadConfig action = "reload_config"
-	actHelp         action = "help"
-	actQuit         action = "quit"
-)
 
 // keyMap is the keys each action, copy actions included, is bound to.
 type keyMap map[action][]string

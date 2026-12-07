@@ -32,14 +32,14 @@ type helpOverlay struct {
 // groups.
 func newHelp(keys keyMap, groups []config.ActionGroup, warnings []config.Warning, th theme) helpOverlay {
 	h := helpOverlay{bindings: helpLines(keys, groups, th), warnings: warnings, th: th}
-	if down, up := keys[actDown], keys[actUp]; len(down) > 0 && len(up) > 0 {
+	if down, up := keys[config.DownAction], keys[config.UpAction]; len(down) > 0 && len(up) > 0 {
 		h.scroll = keyLabel(down[0]) + "/" + keyLabel(up[0])
 	}
 	return h
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
-	if p.is(actHelp) {
+	if p.is(config.HelpAction) {
 		return nil, nil
 	}
 	rows, lines := helpRows(sz), h.lines(sz)
@@ -118,7 +118,7 @@ func helpLines(keys keyMap, table []config.ActionGroup, th theme) []string {
 // then the keys of close_overlay and help in keys.
 func closesHelp(keys keyMap) string {
 	labels := []string{keyLabel("esc")}
-	for _, key := range slices.Concat(keys[actCloseOverlay], keys[actHelp]) {
+	for _, key := range slices.Concat(keys[config.CloseOverlayAction], keys[config.HelpAction]) {
 		if label := keyLabel(key); !slices.Contains(labels, label) {
 			labels = append(labels, label)
 		}
