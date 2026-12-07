@@ -15,6 +15,8 @@ import (
 type statusMenu struct {
 	title    string
 	statuses []beads.Status
+	// th is the theme the menu is drawn in.
+	th theme
 	// any is set when the menu offers anyStatus as its first entry.
 	any bool
 	// cursor is the index of the entry under the cursor among the entries
@@ -34,10 +36,10 @@ type statusPicked struct {
 	status string
 }
 
-// newStatusMenu returns the status filter menu listing statuses, with its
-// cursor on current, the status filter in force ("" for none).
-func newStatusMenu(statuses []beads.Status, current string) statusMenu {
-	menu := statusMenu{title: "Show only one status", statuses: statuses, any: true, pick: func(status string) tea.Cmd {
+// newStatusMenu returns the status filter menu listing statuses, drawn in
+// th, with its cursor on current, the status filter in force ("" for none).
+func newStatusMenu(statuses []beads.Status, current string, th theme) statusMenu {
+	menu := statusMenu{title: "Show only one status", statuses: statuses, th: th, any: true, pick: func(status string) tea.Cmd {
 		return func() tea.Msg { return statusPicked{status: status} }
 	}}
 	return menu.at(current)
@@ -90,13 +92,13 @@ func (s statusMenu) view(sz size) string {
 		if icon == "" {
 			icon = " "
 		}
-		entries = append(entries, statusStyle(st.Name, lipgloss.NewStyle()).Render(icon)+" "+st.Name)
+		entries = append(entries, s.th.status(st.Name, lipgloss.NewStyle()).Render(icon)+" "+st.Name)
 	}
-	lines := []string{headingStyle.Render(s.title)}
+	lines := []string{s.th.heading.Render(s.title)}
 	from, to := scrolled(s.cursor, boxRows(sz, len(lines)), len(entries))
 	for i := from; i < to; i++ {
-		marker, style := rowMarker(i == s.cursor)
+		marker, style := s.th.rowMarker(i == s.cursor)
 		lines = append(lines, style.Render(marker)+entries[i])
 	}
-	return boxed(sz, lines...)
+	return s.th.boxed(sz, lines...)
 }

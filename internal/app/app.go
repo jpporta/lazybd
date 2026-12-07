@@ -328,7 +328,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case p.is(actQuit):
 		return m, tea.Quit
 	case p.is(actHelp):
-		m.overlay = newHelp(m.keys, m.warnings)
+		m.overlay = newHelp(m.keys, m.warnings, m.theme())
 		return m, nil
 	case p.is(actRefresh):
 		return m.reload()
@@ -374,7 +374,7 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 			return m, cmd
 		}
 	case p.is(actFilterStatus):
-		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
+		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status, m.theme())
 	case p.is(actFilterText):
 		m.typing = true
 	}
@@ -568,16 +568,16 @@ func entryName(entry tree.Entry) string {
 
 // View renders the screen.
 func (m Model) View() tea.View {
-	sz := m.size()
+	sz, th := m.size(), m.theme()
 	switch {
 	case m.overlay != nil:
 		return fittedView(strings.Split(m.overlay.view(sz), "\n"), sz)
 	case errors.Is(m.err, bd.ErrNotRunnable):
-		return fittedView(errorScreen("lazybd could not run bd.",
+		return fittedView(th.errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
 			m.err, sz.width), sz)
 	case errors.Is(m.err, beads.ErrNoDatabase):
-		return fittedView(errorScreen("No beads database found from this directory.",
+		return fittedView(th.errorScreen("No beads database found from this directory.",
 			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
 			m.err, sz.width), sz)
 	case m.err != nil:
@@ -591,9 +591,9 @@ func (m Model) View() tea.View {
 	for len(lines) < m.pageHeight() {
 		lines = append(lines, "")
 	}
-	screen := append([]string{headingStyle.Render(m.header())}, lines...)
+	screen := append([]string{th.heading.Render(m.header())}, lines...)
 	screen = append(screen, m.messageLines(sz.width)...)
-	screen = append(screen, statusLineStyle.Render(m.statusLine(sz.width)))
+	screen = append(screen, th.statusLine.Render(m.statusLine(sz.width)))
 	return fittedView(screen, sz)
 }
 
@@ -679,13 +679,13 @@ func fit(lines []string, sz size) []string {
 func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
-	width := m.size().width
+	width, th := m.size().width, m.theme()
 	if len(rows) == 0 && !m.loadedAt.IsZero() {
 		return []string{"  " + noMatch}
 	}
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
+		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
 	}
 	return lines
 }
@@ -701,8 +701,8 @@ const noMatch = "no issues match"
 // as an Agent. When the row is too wide its title is cut first, and left out
 // when too little of it would show, so the parts that tell rows apart stay
 // on screen.
-func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
-	marker, style := rowMarker(selected)
+func (th theme) rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
+	marker, style := th.rowMarker(selected)
 	sep := style.Render("  ")
 	lead, title := style.Render(marker), ""
 	var tail []string
@@ -714,9 +714,9 @@ func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.C
 		if symbol == "" {
 			symbol = "?"
 		}
-		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
+		lead += th.status(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
 		title = style.Render(issue.Title)
-		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, catalogue, style))
+		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), th.assigneeText(issue.Assignee, catalogue, style))
 	}
 	if top {
 		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))
@@ -744,64 +744,26 @@ func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.C
 // show too little of it to recognise.
 const minTitleWidth = 8
 
-// rowMarker returns the marker that starts a listing row and the style the
-// row is drawn in: the row under the cursor is marked and highlighted.
-func rowMarker(selected bool) (marker string, style lipgloss.Style) {
-	if selected {
-		return "▸ ", selectedStyle
-	}
-	return "  ", lipgloss.NewStyle()
-}
-
 // errorScreen lays out in width columns a screen shown instead of a listing
 // when lazybd cannot show anything: what went wrong, how to fix it, bd's
 // error and how to quit.
-func errorScreen(problem, fix string, err error, width int) []string {
-	lines := renderLines(headingStyle, wrap(problem, width))
+func (th theme) errorScreen(problem, fix string, err error, width int) []string {
+	lines := renderLines(th.heading, wrap(problem, width))
 	for _, text := range []string{fix, err.Error(), "q quit"} {
 		lines = append(append(lines, ""), wrap(text, width)...)
 	}
 	return lines
 }
 
-var (
-	headingStyle    = lipgloss.NewStyle().Bold(true)
-	statusLineStyle = lipgloss.NewStyle().Faint(true)
-	selectedStyle   = lipgloss.NewStyle().Bold(true).Reverse(true)
-	unassignedStyle = lipgloss.NewStyle().Faint(true).Italic(true)
-	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
-)
-
-// statusColours gives each of beads' built-in statuses its own colour, from
-// the terminal's 16-colour palette so it follows the user's theme. A custom
-// status is drawn in the default colour.
-var statusColours = map[string]string{
-	"open":        "4",  // blue
-	"in_progress": "3",  // yellow
-	"blocked":     "1",  // red
-	"deferred":    "5",  // magenta
-	"closed":      "2",  // green
-	"pinned":      "6",  // cyan
-	"hooked":      "13", // bright magenta
-}
-
-// statusStyle returns base in status's colour, or base itself for a custom
-// status.
-func statusStyle(status string, base lipgloss.Style) lipgloss.Style {
-	if colour, ok := statusColours[status]; ok {
-		return base.Foreground(lipgloss.Color(colour))
-	}
-	return base
-}
-
-// assigneeText renders assignee in base, in agentStyle when catalogue names
-// it as an Agent, or "unassigned", set apart from a name, when there is none.
-func assigneeText(assignee string, catalogue agents.Catalogue, base lipgloss.Style) string {
+// assigneeText renders assignee in base, in the Agent style when catalogue
+// names it as an Agent, or "unassigned", set apart from a name, when there is
+// none.
+func (th theme) assigneeText(assignee string, catalogue agents.Catalogue, base lipgloss.Style) string {
 	switch {
 	case assignee == "":
-		return base.Inherit(unassignedStyle).Render("unassigned")
+		return base.Inherit(th.unassigned).Render("unassigned")
 	case catalogue.Has(assignee):
-		return base.Inherit(agentStyle).Render(assignee)
+		return base.Inherit(th.agent).Render(assignee)
 	}
 	return base.Render(assignee)
 }
