@@ -86,9 +86,9 @@ func isBaseKey(s string) bool {
 	return size == len(s) && r != utf8.RuneError && unicode.IsPrint(r) && !unicode.IsSpace(r)
 }
 
-// doubledOf returns the key a doubled key such as gg repeats, and false when
-// key is not one printable character pressed twice.
-func doubledOf(key string) (string, bool) {
+// DoubledOf returns the key a doubled key such as gg repeats, and false when
+// key is not one printable character, other than a space, pressed twice.
+func DoubledOf(key string) (string, bool) {
 	r, size := utf8.DecodeRuneInString(key)
 	if size == 0 || key[size:] != string(r) || !isBaseKey(string(r)) || slices.Contains(namedKeys, string(r)) {
 		return "", false
@@ -102,10 +102,10 @@ func conflict(a, b string) bool {
 	if a == b {
 		return true
 	}
-	if single, ok := doubledOf(a); ok && single == b {
+	if single, ok := DoubledOf(a); ok && single == b {
 		return true
 	}
-	single, ok := doubledOf(b)
+	single, ok := DoubledOf(b)
 	return ok && single == a
 }
 
@@ -156,7 +156,7 @@ func (p *parser) keyList(path, label, name string, value any) ([]string, bool) {
 			return nil, false
 		}
 		key, ok := parseKey(s)
-		if _, isDoubled := doubledOf(s); !ok && isDoubled {
+		if _, isDoubled := DoubledOf(s); !ok && isDoubled {
 			if name != TopAction {
 				p.warn(path, "%s: %q is not a key; only %s accepts a doubled key such as \"gg\"", label, s, TopAction)
 				return nil, false

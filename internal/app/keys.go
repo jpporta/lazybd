@@ -93,7 +93,7 @@ func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
 	completes, begins := false, false
 	for _, name := range slices.Sorted(maps.Keys(k)) {
 		for _, bound := range k[name] {
-			single, isDoubled := doubledOf(bound)
+			single, isDoubled := config.DoubledOf(bound)
 			switch {
 			case bound == key:
 				p.actions = append(p.actions, name)
@@ -112,21 +112,11 @@ func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
 	return p, nextPending
 }
 
-// doubledOf returns the character a doubled key such as gg repeats, and
-// false when key is not one character pressed twice.
-func doubledOf(key string) (string, bool) {
-	r, size := utf8.DecodeRuneInString(key)
-	if size == 0 || key[size:] != string(r) {
-		return "", false
-	}
-	return string(r), true
-}
-
 // keyLabel returns key as the help screen spells it: ctrl+d as ctrl-d, a
 // named key such as enter capitalised, and a character or a doubled
 // character as it is.
 func keyLabel(key string) string {
-	if _, ok := doubledOf(key); ok || utf8.RuneCountInString(key) <= 1 {
+	if _, ok := config.DoubledOf(key); ok || utf8.RuneCountInString(key) <= 1 {
 		return key
 	}
 	// The last character is the key itself even when it is a +.
