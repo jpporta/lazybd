@@ -29,6 +29,26 @@ func (s *session) tickAt(at time.Time) {
 	s.run(func() tea.Msg { return app.Tick{} })
 }
 
+// waitUntil moves the clock on to at, firing each refresh timer the
+// application has set as the clock reaches it, as the real timers do.
+func (s *session) waitUntil(at time.Time) {
+	for {
+		next := -1
+		for i, due := range s.timers {
+			if !due.After(at) && (next < 0 || due.Before(s.timers[next])) {
+				next = i
+			}
+		}
+		if next < 0 {
+			break
+		}
+		s.clock = s.timers[next]
+		s.timers = slices.Delete(s.timers, next, next+1)
+		s.run(func() tea.Msg { return app.Tick{} })
+	}
+	s.clock = at
+}
+
 // agent changes the seeded database in dir through the real bd, as an agent
 // working alongside lazybd does.
 func agent(t *testing.T, dir string, args ...string) {

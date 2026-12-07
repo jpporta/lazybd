@@ -34,11 +34,12 @@ var keyMap = []struct {
 	{key: "y", says: `copy "seed-a"`},
 	{key: "Y", says: `copy "/implement-spec seed-a"`},
 	{key: "/", says: "filter"},
-	{key: "R", says: "Ready"},
+	{key: "e", says: "Ready"},
 	{key: "m", says: "Me"},
 	{key: "f", says: "status"},
 	{key: "c", says: "Closed"},
 	{key: "r", says: "refresh"},
+	{key: "R", says: "reload the config"},
 	{key: "?", says: "help"},
 	{key: "q", says: "quit"},
 }
@@ -98,13 +99,14 @@ func TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder(t *testing.T) {
 │                                                                  │
 │ Filters                                                          │
 │   /       filter by id and title; Enter keeps it, Esc clears it  │
-│   R       show only Ready Issues                                 │
+│   e       show only Ready Issues                                 │
 │   m       show only Issues assigned to Me                        │
 │   f       show only one status, or any status again              │
 │   c       show or hide Closed Issues                             │
 │                                                                  │
 │ General                                                          │
 │   r       refresh now                                            │
+│   R       reload the config file                                 │
 │   ?       show or close this help                                │
 │   q       quit                                                   │
 │                                                                  │

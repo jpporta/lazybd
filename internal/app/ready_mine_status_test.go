@@ -54,18 +54,18 @@ func TestTheStatusMenusListBuiltInStatusesInLifecycleOrderThenCustomOnesByName(t
 	}
 }
 
-func TestRShowsOnlyReadyIssuesWithTheirAncestors(t *testing.T) {
+func TestEShowsOnlyReadyIssuesWithTheirAncestors(t *testing.T) {
 	tests := []struct {
 		name string
 		keys string
 		want []string
 	}{
-		{name: "the top level", keys: "R", want: []string{"seed-a ›", "(no epic) ›"}},
+		{name: "the top level", keys: "e", want: []string{"seed-a ›", "(no epic) ›"}},
 		// seed-a.4 is Closed but stays as the ancestor of the Ready
 		// seed-a.4.1; nothing beneath seed-a.2 is Ready.
-		{name: "a Top-level Epic", keys: "Rl", want: []string{"seed-a.2", "seed-a.4 ›"}},
-		{name: "(no epic)", keys: "Rjl", want: []string{"seed-c"}},
-		{name: "R again shows them all", keys: "RRl", want: []string{"seed-a.1", "seed-a.2 ›", "seed-a.4 ›"}},
+		{name: "a Top-level Epic", keys: "el", want: []string{"seed-a.2", "seed-a.4 ›"}},
+		{name: "(no epic)", keys: "ejl", want: []string{"seed-c"}},
+		{name: "e again shows them all", keys: "eel", want: []string{"seed-a.1", "seed-a.2 ›", "seed-a.4 ›"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,7 +84,7 @@ func TestTheReadySetComesFromBdReady(t *testing.T) {
 	replay := bdtest.SeededReplay(t)
 	s := launch(t, replay)
 
-	s.press("R")
+	s.press("e")
 
 	ran := slices.ContainsFunc(replay.Calls(), func(call []string) bool {
 		return strings.Join(call, " ") == "ready --json -n 0"
@@ -125,13 +125,13 @@ func TestReadyAndMineTogetherShowOnlyReadyIssuesAssignedToMe(t *testing.T) {
 	s.resize(100, 12)
 
 	// Me's only Issue, seed-a.1, is in progress and so not Ready.
-	s.press("Rm")
+	s.press("em")
 
 	if s.bodyLine("no issues match") == "" {
-		t.Errorf("with R and m the listing does not say %q\nscreen:\n%s", "no issues match", s.screen())
+		t.Errorf("with e and m the listing does not say %q\nscreen:\n%s", "no issues match", s.screen())
 	}
 	// Either alone lists something again.
-	s.press("R")
+	s.press("e")
 	if got, want := s.listed(), []string{"seed-a ›"}; !slices.Equal(got, want) {
 		t.Errorf("with only m the listing is %q, want %q\nscreen:\n%s", got, want, s.screen())
 	}
@@ -141,17 +141,17 @@ func TestTheStatusLineNamesReadyAndMine(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(100, 12)
 
-	s.press("Rm")
+	s.press("em")
 
 	for _, want := range []string{"Closed hidden", "Ready only", "assigned to Me"} {
 		if got := s.statusLine(); !strings.Contains(got, want) {
-			t.Errorf("with R and m the status line is %q, want it to contain %q", got, want)
+			t.Errorf("with e and m the status line is %q, want it to contain %q", got, want)
 		}
 	}
-	s.press("Rm")
+	s.press("em")
 	for _, unwanted := range []string{"Ready only", "assigned to Me"} {
 		if got := s.statusLine(); strings.Contains(got, unwanted) {
-			t.Errorf("with R and m off again the status line is %q, want no %q", got, unwanted)
+			t.Errorf("with e and m off again the status line is %q, want no %q", got, unwanted)
 		}
 	}
 }
@@ -256,7 +256,7 @@ func TestReadyMineAndStatusFiltersPersistAcrossAReload(t *testing.T) {
 		want   []string
 		says   []string
 	}{
-		{name: "Ready", keys: "Rl", want: []string{"seed-a.2", "seed-a.4 ›"}, says: []string{"Ready only"}},
+		{name: "Ready", keys: "el", want: []string{"seed-a.2", "seed-a.4 ›"}, says: []string{"Ready only"}},
 		{name: "a status and mine", status: "in_progress", keys: "ml", want: []string{"seed-a.1"}, says: []string{"status in_progress", "assigned to Me"}},
 	}
 	for _, tt := range tests {

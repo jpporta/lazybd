@@ -31,8 +31,10 @@ type Model struct {
 	clipboard Clipboard
 	// clock reads the time and runs the refresh timer.
 	clock Clock
-	// config is the Config read from the config source at launch, and
-	// warnings the mistakes found in it.
+	// source is the config source, read at launch and again on
+	// reload_config. config is the Config last read from it, and warnings
+	// the mistakes found in it.
+	source   config.Source
 	config   config.Config
 	warnings []config.Warning
 
@@ -50,6 +52,9 @@ type Model struct {
 	// requestedAt is when the latest snapshot load was requested: the timer
 	// reloads once the refresh interval has passed since.
 	requestedAt time.Time
+	// timerDue is when the refresh timer last set will fire. A Tick before
+	// it comes from a timer since replaced, and is ignored.
+	timerDue time.Time
 	// loading is set while the latest snapshot load, at launch or for a
 	// reload, has not returned.
 	loading bool
@@ -112,14 +117,53 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 	// Init starts the launch's snapshot load.
 	m := Model{
 		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
-		config: cfg, warnings: warnings, keys: newKeyMap(cfg), agentDirs: agentDirs,
-		loading: true, requestedAt: clock.Now(),
+		source: source, agentDirs: agentDirs, loading: true, requestedAt: clock.Now(),
+		// Init sets the first refresh timer, a refresh interval from now.
+		timerDue: clock.Now().Add(cfg.RefreshInterval),
 		// The startup filters apply at launch only; their keys toggle them
-		// from then on.
+		// from then on, and reload_config leaves them as they are.
 		filter: tree.Filter{ShowClosed: cfg.Startup.ShowClosed, Ready: cfg.Startup.Ready, Mine: cfg.Startup.Mine},
 	}
-	return m.say(warningMessage(warnings))
+	return m.applyConfig(cfg, warnings).say(warningMessage(warnings))
 }
+
+// applyConfig makes cfg, with warnings the mistakes found in it, the
+// Config lazybd runs with, at launch and on reload_config. Settings read
+// where they are used, such as the clipboard command and the theme, take
+// effect from the next use; the rest are applied here. reloadConfig
+// restarts the refresh timer when the refresh interval changes.
+//
+// A new setting must take effect here too, or from where it is used, so
+// that reload_config applies it without a restart. Only the startup
+// filters are applied by New alone, since a reload keeps where the user is.
+func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
+	m.config, m.warnings = cfg, warnings
+	m.keys, m.pending = newKeyMap(cfg), ""
+	// The detail page is laid out in the theme's colours.
+	return m.layoutDetail()
+}
+
+// reloadConfig reads the config source again and applies what it reads,
+// keeping the filters, the cursor, the drill path and the detail page. The
+// message confirms the reload, or reports the first warning. A changed
+// refresh interval restarts the refresh timer, so that a shorter one need
+// not wait for the timer set with the old one.
+func (m Model) reloadConfig() (Model, tea.Cmd) {
+	cfg, warnings := config.Load(m.source)
+	interval := m.config.RefreshInterval
+	m = m.applyConfig(cfg, warnings)
+	var timer tea.Cmd
+	if cfg.RefreshInterval != interval {
+		m, timer = m.setTimer(cfg.RefreshInterval)
+	}
+	if len(warnings) > 0 {
+		return m.say(warningMessage(warnings)), timer
+	}
+	return m.say(message{text: reloadedConfig}), timer
+}
+
+// reloadedConfig confirms a reload of the config file with no warnings.
+const reloadedConfig = "Reloaded config"
 
 // Clock is the time as the application reads it, and its refresh timer.
 type Clock interface {
@@ -168,9 +212,9 @@ type meIdentified struct {
 }
 
 // Init loads the first snapshot, the repository's name, who Me is and the
-// agent catalogue, and starts the refresh timer.
+// agent catalogue, and starts the refresh timer New set timerDue for.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.readCatalogue, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.readCatalogue, m.clock.After(m.config.RefreshInterval))
 }
 
 // catalogueRead carries the agent catalogue.
@@ -210,25 +254,32 @@ func (m Model) reload() (Model, tea.Cmd) {
 	return m, m.loadSnapshot(m.reloads)
 }
 
-// nextTick returns the command sending the next Tick a refresh interval from
-// now.
-func (m Model) nextTick() tea.Cmd {
-	return m.clock.After(m.config.RefreshInterval)
+// setTimer sets the refresh timer to send a Tick once d has passed,
+// replacing the one set before: a Tick from that one is ignored.
+func (m Model) setTimer(d time.Duration) (Model, tea.Cmd) {
+	m.timerDue = m.clock.Now().Add(d)
+	return m, m.clock.After(d)
 }
 
 // tick handles the refresh timer's Tick: it reloads the snapshot once a
 // refresh interval has passed since the latest load was requested, and sets
 // the timer for the next one. A load requested since the timer was set, by
 // the r key or a write, puts the next reload off until an interval after it.
+// A Tick before timerDue comes from a replaced timer and changes nothing, so
+// that only one timer runs.
 func (m Model) tick() (Model, tea.Cmd) {
+	if m.clock.Now().Before(m.timerDue) {
+		return m, nil
+	}
 	if m.loading {
-		return m, m.nextTick()
+		return m.setTimer(m.config.RefreshInterval)
 	}
 	if wait := m.config.RefreshInterval - m.clock.Now().Sub(m.requestedAt); wait > 0 {
-		return m, m.clock.After(wait)
+		return m.setTimer(wait)
 	}
 	m, reload := m.reload()
-	return m, tea.Batch(reload, m.nextTick())
+	m, next := m.setTimer(m.config.RefreshInterval)
+	return m, tea.Batch(reload, next)
 }
 
 // nameRepository reads the repository's name. Failing to read it leaves the
@@ -312,8 +363,8 @@ func sameEntry(a, b tree.Entry) bool {
 }
 
 // keyPress handles a key press: the open overlay or the text filter takes
-// it, then quit, help and refresh act in both views, and any other key goes
-// to the view shown.
+// it, then quit, help, refresh and reload_config act in both views, and any
+// other key goes to the view shown.
 // ctrl+c always quits, whatever is open and whatever quit is bound to.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
@@ -338,6 +389,8 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	case p.is(actRefresh):
 		return m.reload()
+	case p.is(actReloadConfig):
+		return m.reloadConfig()
 	}
 	if m.detailOpen() {
 		return m.detailKey(p)

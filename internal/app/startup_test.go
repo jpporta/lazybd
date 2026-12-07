@@ -48,7 +48,7 @@ func TestTheStartupTableSetsTheFiltersLazybdLaunchesWith(t *testing.T) {
 			says: []string{"Closed hidden"}, hides: []string{"Ready only", "assigned to Me"},
 		},
 		{
-			name: "the keys still toggle them", config: "[startup]\nshow_closed = true\nready = true\nmine = true\n", keys: "cRml",
+			name: "the keys still toggle them", config: "[startup]\nshow_closed = true\nready = true\nmine = true\n", keys: "ceml",
 			want: []string{"seed-a.1", "seed-a.2 ›", "seed-a.4 ›"},
 			says: []string{"Closed hidden"}, hides: []string{"Ready only", "assigned to Me"},
 		},
