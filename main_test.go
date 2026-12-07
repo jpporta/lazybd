@@ -22,6 +22,12 @@ func TestDefaultConfigPrintsTheDefaultFileAndExits(t *testing.T) {
 	if got, want := stdout.String(), config.DefaultFile(); got != want {
 		t.Errorf("lazybd --default-config printed:\n%s\nwant the default file:\n%s", got, want)
 	}
+	// R reloads the config file, so the Ready filter is on e.
+	for _, line := range []string{`filter_ready = ["e"]`, `reload_config = ["R"]`} {
+		if !bytes.Contains(stdout.Bytes(), []byte("\n"+line+"\n")) {
+			t.Errorf("lazybd --default-config has no line %q:\n%s", line, stdout.String())
+		}
+	}
 }
 
 func TestAnUnknownFlagExitsWithUsage(t *testing.T) {

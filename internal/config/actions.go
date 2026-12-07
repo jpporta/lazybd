@@ -53,13 +53,14 @@ func ActionGroups() []ActionGroup {
 		}},
 		{Heading: "Filters", Actions: []Action{
 			{"filter_text", []string{"/"}, "filter by id and title; Enter keeps it, Esc clears it"},
-			{"filter_ready", []string{"R"}, "show only Ready Issues"},
+			{"filter_ready", []string{"e"}, "show only Ready Issues"},
 			{"filter_mine", []string{"m"}, "show only Issues assigned to Me"},
 			{"filter_status", []string{"f"}, "show only one status, or any status again"},
 			{"toggle_closed", []string{"c"}, "show or hide Closed Issues"},
 		}},
 		{Heading: "General", Actions: []Action{
 			{"refresh", []string{"r"}, "refresh now"},
+			{"reload_config", []string{"R"}, "reload the config file"},
 			{"help", []string{"?"}, "show or close this help"},
 			{"quit", []string{"q"}, "quit"},
 		}},

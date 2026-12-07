@@ -41,9 +41,10 @@ const (
 	actFilterStatus action = "filter_status"
 	actToggleClosed action = "toggle_closed"
 
-	actRefresh action = "refresh"
-	actHelp    action = "help"
-	actQuit    action = "quit"
+	actRefresh      action = "refresh"
+	actReloadConfig action = "reload_config"
+	actHelp         action = "help"
+	actQuit         action = "quit"
 )
 
 // keyMap is the keys each action is bound to.

@@ -31,8 +31,10 @@ type Model struct {
 	clipboard Clipboard
 	// clock reads the time and runs the refresh timer.
 	clock Clock
-	// config is the Config read from the config source at launch, and
-	// warnings the mistakes found in it.
+	// source is the config source, read at launch and again on
+	// reload_config. config is the Config last read from it, and warnings
+	// the mistakes found in it.
+	source   config.Source
 	config   config.Config
 	warnings []config.Warning
 
@@ -112,14 +114,43 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 	// Init starts the launch's snapshot load.
 	m := Model{
 		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
-		config: cfg, warnings: warnings, keys: newKeyMap(cfg.Keys), agentDirs: agentDirs,
-		loading: true, requestedAt: clock.Now(),
+		source: source, agentDirs: agentDirs, loading: true, requestedAt: clock.Now(),
 		// The startup filters apply at launch only; their keys toggle them
-		// from then on.
+		// from then on, and reload_config leaves them as they are.
 		filter: tree.Filter{ShowClosed: cfg.Startup.ShowClosed, Ready: cfg.Startup.Ready, Mine: cfg.Startup.Mine},
 	}
-	return m.say(warningMessage(warnings))
+	return m.applyConfig(cfg, warnings).say(warningMessage(warnings))
 }
+
+// applyConfig makes cfg, with warnings the mistakes found in it, the
+// Config lazybd runs with, at launch and on reload_config. Settings read
+// where they are used, such as the clipboard command, the refresh interval
+// and the theme, take effect from the next use; the rest are applied here.
+//
+// A new setting must take effect here too, or from where it is used, so
+// that reload_config applies it without a restart. Only the startup
+// filters are applied by New alone, since a reload keeps where the user is.
+func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
+	m.config, m.warnings = cfg, warnings
+	m.keys, m.pending = newKeyMap(cfg.Keys), ""
+	// The detail page is laid out in the theme's colours.
+	return m.layoutDetail()
+}
+
+// reloadConfig reads the config source again and applies what it reads,
+// keeping the filters, the cursor, the drill path and the detail page. The
+// message confirms the reload, or reports the first warning.
+func (m Model) reloadConfig() Model {
+	cfg, warnings := config.Load(m.source)
+	m = m.applyConfig(cfg, warnings)
+	if len(warnings) > 0 {
+		return m.say(warningMessage(warnings))
+	}
+	return m.say(message{text: reloadedConfig})
+}
+
+// reloadedConfig confirms a reload of the config file with no warnings.
+const reloadedConfig = "Reloaded config"
 
 // Clock is the time as the application reads it, and its refresh timer.
 type Clock interface {
@@ -312,8 +343,8 @@ func sameEntry(a, b tree.Entry) bool {
 }
 
 // keyPress handles a key press: the open overlay or the text filter takes
-// it, then quit, help and refresh act in both views, and any other key goes
-// to the view shown.
+// it, then quit, help, refresh and reload_config act in both views, and any
+// other key goes to the view shown.
 // ctrl+c always quits, whatever is open and whatever quit is bound to.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
@@ -338,6 +369,8 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	case p.is(actRefresh):
 		return m.reload()
+	case p.is(actReloadConfig):
+		return m.reloadConfig(), nil
 	}
 	if m.detailOpen() {
 		return m.detailKey(p)
