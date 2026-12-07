@@ -79,7 +79,7 @@ func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if cmd, ok := m.copyKey(p, m.detail.id); ok {
 		return m, cmd
 	}
-	if p.key == "-" {
+	if p.is(actBack) {
 		m.detail = detailState{}
 	}
 	return m, nil
