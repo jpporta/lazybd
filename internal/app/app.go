@@ -25,6 +25,8 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
+	// clipboard is where y and Y copy to.
+	clipboard Clipboard
 	// now reads the clock.
 	now func() time.Time
 	// every is how often the timer reloads the snapshot, or 0 for no timer.
@@ -90,13 +92,14 @@ type position struct {
 }
 
 // New returns the application reading beads through runner and the time
-// through now, reloading the snapshot every so often; every of 0 starts no
-// timer, leaving reloads to Tick messages and the r key. ctx bounds every bd
-// call the application makes. The agent catalogue is read from agentDirs,
-// the user-level and repository-level agent definition directories.
-func New(ctx context.Context, runner bd.Runner, now func() time.Time, every time.Duration, agentDirs ...string) Model {
+// through now, copying to clipboard, reloading the snapshot every so often;
+// every of 0 starts no timer, leaving reloads to Tick messages and the r key.
+// ctx bounds every bd call the application makes. The agent catalogue is
+// read from agentDirs, the user-level and repository-level agent definition
+// directories.
+func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, now func() time.Time, every time.Duration, agentDirs ...string) Model {
 	// Init starts the launch's snapshot load.
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), now: now, every: every, agentDirs: agentDirs, loading: true}
+	return Model{ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, now: now, every: every, agentDirs: agentDirs, loading: true}
 }
 
 // Tick is the refresh timer's message: it reloads the snapshot, unless a
@@ -207,6 +210,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.refilter(func(f *tree.Filter) { f.Status = msg.status })
 	case wrote:
 		return m.showWrite(msg)
+	case copied:
+		m = m.showCopy(msg)
 	case detailLoaded:
 		m = m.showDetail(msg)
 	case tea.WindowSizeMsg:
@@ -282,7 +287,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.reload()
 	}
 	if m.detailOpen() {
-		return m.detailKey(p), nil
+		return m.detailKey(p)
 	}
 	return m.listingKey(p)
 }
@@ -323,6 +328,11 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		return m.closeOrReopen()
 	case "A":
 		m = m.openAssigneePicker()
+	case "y", "Y":
+		if issue, ok := m.actedOn(); ok {
+			cmd, _ := m.copyKey(p, issue.ID)
+			return m, cmd
+		}
 	case "f":
 		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
 	case "/":

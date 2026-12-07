@@ -32,10 +32,22 @@ func main() {
 
 	// An empty Dir runs bd in the launch directory, so bd finds the
 	// repository's database from there as it does on the command line.
-	model := app.New(ctx, bd.Exec{}, time.Now, refreshEvery, agentDirs(ctx)...)
+	model := app.New(ctx, bd.Exec{}, pbcopy(ctx), time.Now, refreshEvery, agentDirs(ctx)...)
 	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "lazybd:", err)
 		os.Exit(1)
+	}
+}
+
+// pbcopy returns the clipboard lazybd copies to: macOS's, through pbcopy.
+func pbcopy(ctx context.Context) app.Clipboard {
+	return func(text string) error {
+		cmd := exec.CommandContext(ctx, "pbcopy")
+		cmd.Stdin = strings.NewReader(text)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("pbcopy: %w %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
 	}
 }
 

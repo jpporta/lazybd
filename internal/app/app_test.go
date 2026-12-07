@@ -27,10 +27,11 @@ func TestMain(m *testing.M) {
 
 // session drives lazybd the way a user does: it runs the application's
 // commands synchronously, feeds their messages back, and sends key presses.
-// Tests observe only the rendered screen and the bd commands issued, with one
-// exception: quitting. Bubble Tea ends the program when the model returns
-// tea.Quit, which leaves the screen unchanged and issues no bd command, so
-// quit records that the application asked to stop.
+// Tests observe only the rendered screen and the bd commands issued, with two
+// exceptions: what is copied to the clipboard, and quitting. Bubble Tea ends
+// the program when the model returns tea.Quit, which leaves the screen
+// unchanged and issues no bd command, so quit records that the application
+// asked to stop.
 type session struct {
 	t     *testing.T
 	model tea.Model
@@ -39,6 +40,11 @@ type session struct {
 	width, height int
 	// clock is the time the application reads; it starts at launchedAt.
 	clock time.Time
+	// copied is every text the application put on the clipboard, in order.
+	// A copy is observed here, as quitting is, because it leaves no trace
+	// in bd. clipboardErr, when set, makes every copy fail with it.
+	copied       []string
+	clipboardErr error
 }
 
 // launch constructs the whole application around runner, reading Agents
@@ -57,8 +63,17 @@ func start(t *testing.T, runner bd.Runner, agentDirs ...string) (*session, tea.C
 	t.Helper()
 	s := &session{t: t, clock: launchedAt}
 	// No refresh timer: tests refresh by sending the tick message.
-	s.model = app.New(context.Background(), runner, func() time.Time { return s.clock }, 0, agentDirs...)
+	s.model = app.New(context.Background(), runner, s.copy, func() time.Time { return s.clock }, 0, agentDirs...)
 	return s, s.model.Init()
+}
+
+// copy is the clipboard the application writes to.
+func (s *session) copy(text string) error {
+	if s.clipboardErr != nil {
+		return s.clipboardErr
+	}
+	s.copied = append(s.copied, text)
+	return nil
 }
 
 // run executes cmd and every command that follows from it.

@@ -38,6 +38,8 @@ var keyMap = []keyGroup{
 		{"t", "set the status"},
 		{"p", "set the priority"},
 		{"d", "close, or reopen a Closed Issue"},
+		{"y", "copy the id"},
+		{"Y", "copy /implement-spec and the id"},
 	}},
 	{heading: "Filters", bindings: []binding{
 		{"/", "filter by id and title; Enter keeps it, Esc clears it"},

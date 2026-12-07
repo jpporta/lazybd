@@ -70,15 +70,19 @@ func (m Model) detailOpen() bool {
 
 // detailKey handles a key press on the detail page: j and k scroll by a
 // line, ctrl-d and ctrl-u by half a page, gg and G go to the top and bottom,
-// and - returns to the listing. Every other key does nothing.
-func (m Model) detailKey(p press) Model {
+// y and Y copy the Issue's id and prompt, and - returns to the listing.
+// Every other key does nothing.
+func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.detail.offset, len(m.detail.lines), m.halfPage()); ok {
-		return m.scrollDetail(to)
+		return m.scrollDetail(to), nil
+	}
+	if cmd, ok := m.copyKey(p, m.detail.id); ok {
+		return m, cmd
 	}
 	if p.key == "-" {
 		m.detail = detailState{}
 	}
-	return m
+	return m, nil
 }
 
 // scrollDetail makes offset the detail's first line shown, or the nearest

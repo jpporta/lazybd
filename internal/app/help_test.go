@@ -31,6 +31,8 @@ var keyMap = []struct {
 	{key: "t", says: "status"},
 	{key: "p", says: "priority"},
 	{key: "d", says: "reopen"},
+	{key: "y", says: "copy the id"},
+	{key: "Y", says: "copy /implement-spec"},
 	{key: "/", says: "filter"},
 	{key: "R", says: "Ready"},
 	{key: "m", says: "Me"},
