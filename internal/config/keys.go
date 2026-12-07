@@ -8,7 +8,7 @@ import (
 )
 
 // namedKeys are the keys Bubble Tea names with a word rather than the
-// character they type. The config module knows nothing about Bubble Tea, so
+// character they type. The config package does not import Bubble Tea, so
 // this copies the names lazybd accepts from Bubble Tea's own table;
 // TestEveryNamedKeyIsSpelledAsBubbleTeaSpellsIt in the app package pins
 // them to it.

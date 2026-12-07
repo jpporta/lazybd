@@ -1,7 +1,10 @@
 // Package config owns lazybd's config file: the settings' names and types,
 // their built-in defaults, parsing the file's TOML text into a Config with a
-// Warning for each mistake, and printing the commented default file. It
-// knows nothing about the application that applies the Config.
+// Warning for each mistake, and printing the commented default file. The
+// default file and the help screen describe the actions alike, so this
+// package also holds the actions' help wording and groups, and spells keys
+// as Bubble Tea names key presses. It imports neither the application nor
+// Bubble Tea: the application applies the Config.
 package config
 
 import (
