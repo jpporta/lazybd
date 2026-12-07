@@ -18,20 +18,21 @@ type overlay interface {
 	view(sz size) string
 }
 
-// updateOverlay passes p to the open overlay. Esc closes whatever overlay is
-// open, before the overlay sees it, so there is always one way back. Closing
+// updateOverlay passes p to the open overlay. close_overlay, Esc by
+// default, closes whatever overlay is open, before the overlay sees it, so
+// there is always one way back. Closing
 // an overlay leaves the view underneath as it was when it opened.
 func (m Model) updateOverlay(p press) (Model, tea.Cmd) {
 	var cmd tea.Cmd
-	if p.key == "esc" {
+	if p.is(actCloseOverlay) {
 		m.overlay = nil
 	} else {
 		m.overlay, cmd = m.overlay.update(p, m.size())
 	}
 	if m.overlay == nil {
-		// A g pressed just before closing does not complete gg in the view
-		// underneath.
-		m.pendingG = false
+		// A key pressed just before closing does not complete a doubled key
+		// such as gg in the view underneath.
+		m.pending = ""
 	}
 	return m, cmd
 }
