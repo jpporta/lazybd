@@ -67,8 +67,11 @@ type Model struct {
 	filter tree.Filter
 	// typing is set while the text filter takes key presses as text.
 	typing bool
-	// pendingG is set by a g press, so that a second g completes gg.
-	pendingG bool
+	// keys are the keys each action is bound to.
+	keys keyMap
+	// pending is the key just pressed when it began a doubled key such as
+	// gg, so that pressing it again completes it, and "" otherwise.
+	pending string
 	// width and height are the terminal's size in columns and rows.
 	width, height int
 	// overlay is the view open on top, or nil when none is.
@@ -107,7 +110,7 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 	// Init starts the launch's snapshot load.
 	m := Model{
 		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
-		config: cfg, warnings: warnings, agentDirs: agentDirs,
+		config: cfg, warnings: warnings, keys: defaultKeys(), agentDirs: agentDirs,
 		loading: true, requestedAt: clock.Now(),
 	}
 	return m.say(warningMessage(warnings))
@@ -303,28 +306,31 @@ func sameEntry(a, b tree.Entry) bool {
 	return a.NoEpic == b.NoEpic && a.Issue.ID == b.Issue.ID
 }
 
-// keyPress handles a key press: the open overlay takes it, then q, ctrl+c
-// and ? act in both views, and any other key goes to the view shown.
+// keyPress handles a key press: the open overlay takes it, then quit, help
+// and refresh act in both views, and any other key goes to the view shown.
+// ctrl+c always quits, whatever is open and whatever quit is bound to.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
 	m = m.say(message{})
-	p := press{key: key, text: msg.Text, gg: m.pendingG && key == "g"}
-	if m.typing && key != "ctrl+c" {
-		m.pendingG = false
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	var p press
+	p, m.pending = m.keys.press(key, msg.Text, m.pending)
+	if m.typing {
+		m.pending = ""
 		return m.typeFilter(p), nil
 	}
-	m.pendingG = key == "g" && !p.gg
-	// ctrl+c quits even from an overlay.
-	if m.overlay != nil && key != "ctrl+c" {
+	if m.overlay != nil {
 		return m.updateOverlay(p)
 	}
-	switch key {
-	case "q", "ctrl+c":
+	switch {
+	case p.is(actQuit):
 		return m, tea.Quit
-	case "?":
-		m.overlay = helpOverlay{warnings: m.warnings}
+	case p.is(actHelp):
+		m.overlay = newHelp(m.keys, m.warnings)
 		return m, nil
-	case "r":
+	case p.is(actRefresh):
 		return m.reload()
 	}
 	if m.detailOpen() {
@@ -333,62 +339,55 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	return m.listingKey(p)
 }
 
-// press is a key press as the views handle it: the key, and whether it
-// completes gg.
-type press struct {
-	key string
-	// text is what the key types, or "" for a key that types nothing.
-	text string
-	gg   bool
-}
-
 // listingKey handles a key press in a listing.
 func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to), nil
 	}
-	if change, ok := filterKeys[p.key]; ok {
-		return m.refilter(change), nil
+	for _, a := range p.actions {
+		if change, ok := filterChanges[a]; ok {
+			return m.refilter(change), nil
+		}
 	}
-	switch p.key {
-	case "l":
+	switch {
+	case p.is(actDrillIn):
 		m = m.drillIn()
-	case "h", "-":
+	case p.is(actGoUp):
 		m = m.goUp()
-	case "enter":
+	case p.is(actOpenDetail):
 		if issue, ok := m.actedOn(); ok {
 			return m.openDetail(issue.ID)
 		}
-	case "a":
+	case p.is(actAssignToMe):
 		return m.toggleAssignedToMe()
-	case "t":
+	case p.is(actSetStatus):
 		m = m.openStatusSetter()
-	case "p":
+	case p.is(actSetPriority):
 		m = m.openPriorityPrompt()
-	case "d":
+	case p.is(actCloseOrReopen):
 		return m.closeOrReopen()
-	case "A":
+	case p.is(actPickAssignee):
 		m = m.openAssigneePicker()
-	case "y", "Y":
+	case p.is(actCopyID), p.is(actCopyPrompt):
 		if issue, ok := m.actedOn(); ok {
 			cmd, _ := m.copyKey(p, issue.ID)
 			return m, cmd
 		}
-	case "f":
+	case p.is(actFilterStatus):
 		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
-	case "/":
+	case p.is(actFilterText):
 		m.typing = true
 	}
 	return m, nil
 }
 
-// filterKeys are the listing's keys that change the filter at once, each
-// with its change.
-var filterKeys = map[string]func(*tree.Filter){
-	"c":   func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
-	"R":   func(f *tree.Filter) { f.Ready = !f.Ready },
-	"m":   func(f *tree.Filter) { f.Mine = !f.Mine },
-	"esc": clearText,
+// filterChanges are the listing's actions that change the filter at once,
+// each with its change. In a listing, close_overlay clears the text filter.
+var filterChanges = map[action]func(*tree.Filter){
+	actToggleClosed: func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
+	actFilterReady:  func(f *tree.Filter) { f.Ready = !f.Ready },
+	actFilterMine:   func(f *tree.Filter) { f.Mine = !f.Mine },
+	actCloseOverlay: clearText,
 }
 
 // clearText clears the text filter.
@@ -425,29 +424,29 @@ func (m Model) refilter(change func(*tree.Filter)) Model {
 	return m.moveToEntry(was, m.cursor)
 }
 
-// motion returns where the motion key in p moves to from index from, in a
-// view whose last index is last and whose half page is halfPage rows, and
-// false when the key is not a motion. Every view uses it: a listing moves
-// its cursor, the detail page and help their first line shown. The target
-// may lie outside the view; the caller clamps it.
+// motion returns where the motion action in p moves to from index from, in
+// a view whose last index is last and whose half page is halfPage rows, and
+// false when p triggers no motion. Every view uses it: a listing moves its
+// cursor, the detail page and help their first line shown. The target may
+// lie outside the view; the caller clamps it.
 //
-//	key           target
-//	j / k         from+1 / from-1
-//	ctrl-d/ctrl-u from ± halfPage
-//	gg / G        0 / last
+//	action                        target
+//	down / up                     from+1 / from-1
+//	half_page_down / half_page_up from ± halfPage
+//	top / bottom                  0 / last
 func motion(p press, from, last, halfPage int) (target int, ok bool) {
 	switch {
-	case p.key == "j":
+	case p.is(actDown):
 		return from + 1, true
-	case p.key == "k":
+	case p.is(actUp):
 		return from - 1, true
-	case p.key == "ctrl+d":
+	case p.is(actHalfPageDown):
 		return from + halfPage, true
-	case p.key == "ctrl+u":
+	case p.is(actHalfPageUp):
 		return from - halfPage, true
-	case p.key == "g" && p.gg:
+	case p.is(actTop):
 		return 0, true
-	case p.key == "G":
+	case p.is(actBottom):
 		return last, true
 	}
 	return 0, false

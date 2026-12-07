@@ -26,15 +26,15 @@ type copied struct {
 	err      error
 }
 
-// copyKey returns the command copying what the copy key in p copies for the
-// Issue with id: its id for y, its prompt for Y. It returns nil for any other
-// key, and false then too.
+// copyKey returns the command copying what the copy action in p copies for
+// the Issue with id: its id for id, its prompt for prompt. It returns nil
+// when p triggers neither, and false then too.
 func (m Model) copyKey(p press, id string) (tea.Cmd, bool) {
 	var text string
-	switch p.key {
-	case "y":
+	switch {
+	case p.is(actCopyID):
 		text = id
-	case "Y":
+	case p.is(actCopyPrompt):
 		text = prompt(id)
 	default:
 		return nil, false

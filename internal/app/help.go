@@ -2,72 +2,32 @@ package app
 
 import (
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/jpporta/lazybd/internal/config"
 )
 
-// binding is one line of the help overlay: a key and what it does.
-type binding struct {
-	key, does string
-}
-
-// keyGroup is a headed group of bindings in the help overlay.
-type keyGroup struct {
-	heading  string
-	bindings []binding
-}
-
-// keyMap is every key binding lazybd has, as the help overlay lists them.
-var keyMap = []keyGroup{
-	{heading: "Navigation", bindings: []binding{
-		{"j", "move the cursor down, or scroll the detail page down"},
-		{"k", "move the cursor up, or scroll the detail page up"},
-		{"gg", "move to the first row, or the top of the detail page"},
-		{"G", "move to the last row, or the bottom of the detail page"},
-		{"ctrl-d", "move down half a page"},
-		{"ctrl-u", "move up half a page"},
-		{"l", "drill into the row under the cursor"},
-		{"h", "go up one level"},
-		{"-", "go up one level, or back from the detail page"},
-		{"Enter", "open the detail page of the row under the cursor"},
-		{"Esc", "close what is open on top, or clear the text filter"},
-	}},
-	{heading: "Actions", bindings: []binding{
-		{"a", "assign to Me, or unassign when assigned to Me"},
-		{"A", "pick an Assignee"},
-		{"t", "set the status"},
-		{"p", "set the priority"},
-		{"d", "close, or reopen a Closed Issue"},
-		{"y", "copy the id"},
-		{"Y", "copy /implement-spec and the id"},
-	}},
-	{heading: "Filters", bindings: []binding{
-		{"/", "filter by id and title; Enter keeps it, Esc clears it"},
-		{"R", "show only Ready Issues"},
-		{"m", "show only Issues assigned to Me"},
-		{"f", "show only one status, or any status again"},
-		{"c", "show or hide Closed Issues"},
-	}},
-	{heading: "General", bindings: []binding{
-		{"r", "refresh now"},
-		{"?", "show or close this help"},
-		{"q", "quit"},
-	}},
-}
-
 // helpOverlay lists every key binding in a box. Esc or ? closes it. When
 // the list is taller than the terminal, the motion keys scroll it.
 type helpOverlay struct {
+	// bindings are the lines listing the key bindings.
+	bindings []string
+	// warnings are the mistakes in the config file, listed above them.
+	warnings []config.Warning
 	// offset is the index in lines of the first line shown.
 	offset int
-	// warnings are the mistakes in the config file, listed at the top.
-	warnings []config.Warning
+}
+
+// newHelp returns the help overlay listing warnings, the mistakes in the
+// config file, and the keys bound in keys.
+func newHelp(keys keyMap, warnings []config.Warning) helpOverlay {
+	return helpOverlay{bindings: helpLines(keys), warnings: warnings}
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
-	if p.key == "?" {
+	if p.is(actHelp) {
 		return nil, nil
 	}
 	rows, lines := helpRows(sz), h.lines(sz)
@@ -89,13 +49,13 @@ func (h helpOverlay) view(sz size) string {
 }
 
 // lines returns the lines the help box lists below its title in a terminal
-// of size sz: the config file's warnings, then helpLines.
+// of size sz: the config file's warnings, then the key bindings.
 func (h helpOverlay) lines(sz size) []string {
-	return append(warningLines(h.warnings, innerWidth(sz)), helpLines...)
+	return append(warningLines(h.warnings, innerWidth(sz)), h.bindings...)
 }
 
-// helpRows returns how many of its lines the help box shows in a
-// terminal of size sz: the rows left below its border and title.
+// helpRows returns how many lines the help box shows in a terminal of size
+// sz: the rows left below its border and title.
 func helpRows(sz size) int {
 	return boxRows(sz, 1)
 }
@@ -106,21 +66,37 @@ func clampHelpOffset(offset, rows, n int) int {
 	return max(min(offset, n-rows), 0)
 }
 
-// helpLines are the lines the help box lists below its title: each group of
-// bindings under its heading, then how to close help.
-var helpLines = func() []string {
+// helpLine is one line of the help box: a key and what it does.
+type helpLine struct {
+	key, does string
+}
+
+// helpLines returns the lines the help box lists below its title: each
+// group of the action table under its heading, a line for every key bound
+// in keys, then how to close help. A key bound to several actions of one
+// group, such as - for go up and back, has one line saying what each does.
+func helpLines(keys keyMap) []string {
+	groups := make([][]helpLine, len(actionTable))
 	width := 0
-	for _, group := range keyMap {
-		for _, b := range group.bindings {
-			width = max(width, len(b.key))
+	for i, group := range actionTable {
+		for _, a := range group.actions {
+			for _, key := range keys[a.name] {
+				label := keyLabel(key)
+				width = max(width, len(label))
+				if j := slices.IndexFunc(groups[i], func(l helpLine) bool { return l.key == label }); j >= 0 {
+					groups[i][j].does += ", or " + a.does
+					continue
+				}
+				groups[i] = append(groups[i], helpLine{label, a.does})
+			}
 		}
 	}
 	var lines []string
-	for _, group := range keyMap {
+	for i, group := range actionTable {
 		lines = append(lines, "", headingStyle.Render(group.heading))
-		for _, b := range group.bindings {
-			lines = append(lines, fmt.Sprintf("  %-*s  %s", width, b.key, b.does))
+		for _, l := range groups[i] {
+			lines = append(lines, fmt.Sprintf("  %-*s  %s", width, l.key, l.does))
 		}
 	}
 	return append(lines, "", "Esc or ? closes help")
-}()
+}

@@ -60,6 +60,61 @@ func TestQuestionMarkOpensHelpListingEveryBinding(t *testing.T) {
 	}
 }
 
+// TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder pins the whole help
+// screen, so that changing where its lines come from leaves it as it was. An
+// action bound to several keys, such as go up on h and -, has a line for each
+// key, and a key that does something else on the detail page, as - does,
+// says both on its one line.
+func TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(120, 50)
+
+	s.press("?")
+
+	want := `╭──────────────────────────────────────────────────────────────────╮
+│ Help                                                             │
+│                                                                  │
+│ Navigation                                                       │
+│   j       move the cursor down, or scroll the detail page down   │
+│   k       move the cursor up, or scroll the detail page up       │
+│   gg      move to the first row, or the top of the detail page   │
+│   G       move to the last row, or the bottom of the detail page │
+│   ctrl-d  move down half a page                                  │
+│   ctrl-u  move up half a page                                    │
+│   l       drill into the row under the cursor                    │
+│   h       go up one level                                        │
+│   -       go up one level, or back from the detail page          │
+│   Enter   open the detail page of the row under the cursor       │
+│   Esc     close what is open on top, or clear the text filter    │
+│                                                                  │
+│ Actions                                                          │
+│   a       assign to Me, or unassign when assigned to Me          │
+│   A       pick an Assignee                                       │
+│   t       set the status                                         │
+│   p       set the priority                                       │
+│   d       close, or reopen a Closed Issue                        │
+│   y       copy the id                                            │
+│   Y       copy /implement-spec and the id                        │
+│                                                                  │
+│ Filters                                                          │
+│   /       filter by id and title; Enter keeps it, Esc clears it  │
+│   R       show only Ready Issues                                 │
+│   m       show only Issues assigned to Me                        │
+│   f       show only one status, or any status again              │
+│   c       show or hide Closed Issues                             │
+│                                                                  │
+│ General                                                          │
+│   r       refresh now                                            │
+│   ?       show or close this help                                │
+│   q       quit                                                   │
+│                                                                  │
+│ Esc or ? closes help                                             │
+╰──────────────────────────────────────────────────────────────────╯`
+	if got := s.screen(); got != want {
+		t.Errorf("help screen is:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestHelpMentionsNoPaneFocusOrZoom(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 
