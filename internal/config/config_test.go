@@ -21,6 +21,23 @@ func TestTheDefaultFileParsesToTheDefaultConfigWithNoWarnings(t *testing.T) {
 	}
 }
 
+func TestTheDefaultFileSetsEverySetting(t *testing.T) {
+	file := config.DefaultFile()
+
+	for _, setting := range []string{
+		`refresh_interval = "3s"`,
+		`clipboard = ["pbcopy"]`,
+		"[startup]",
+		"show_closed = false",
+		"ready = false",
+		"mine = false",
+	} {
+		if !strings.Contains(file, "\n"+setting+"\n") {
+			t.Errorf("the default file has no line %q:\n%s", setting, file)
+		}
+	}
+}
+
 func TestTheDefaultFileExplainsEverySetting(t *testing.T) {
 	file := config.DefaultFile()
 
