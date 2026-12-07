@@ -26,7 +26,7 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
-	// clipboard is how y and Y copy: it runs the configured clipboard
+	// clipboard is how copy actions copy: it runs the configured clipboard
 	// command.
 	clipboard Clipboard
 	// clock reads the time and runs the refresh timer.
@@ -138,7 +138,7 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 // filters are applied by New alone, since a reload keeps where the user is.
 func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
 	m.config, m.warnings = cfg, warnings
-	m.keys, m.pending = newKeyMap(cfg.Keys), ""
+	m.keys, m.pending = newKeyMap(cfg), ""
 	// The detail page is laid out in the theme's colours.
 	return m.layoutDetail()
 }
@@ -385,7 +385,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case p.is(actQuit):
 		return m, tea.Quit
 	case p.is(actHelp):
-		m.overlay = newHelp(m.keys, m.warnings, m.theme())
+		m.overlay = newHelp(m.keys, m.helpGroups(), m.warnings, m.theme())
 		return m, nil
 	case p.is(actRefresh):
 		return m.reload()
@@ -408,6 +408,11 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 			return m.refilter(change), nil
 		}
 	}
+	if issue, ok := m.actedOn(); ok {
+		if cmd, ok := m.copyKey(p, issue); ok {
+			return m, cmd
+		}
+	}
 	switch {
 	case p.is(actDrillIn):
 		m = m.drillIn()
@@ -427,11 +432,6 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		return m.closeOrReopen()
 	case p.is(actPickAssignee):
 		m = m.openAssigneePicker()
-	case p.is(actCopyID), p.is(actCopyPrompt):
-		if issue, ok := m.actedOn(); ok {
-			cmd, _ := m.copyKey(p, issue.ID)
-			return m, cmd
-		}
 	case p.is(actFilterStatus):
 		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status, m.theme())
 	case p.is(actFilterText):
@@ -775,7 +775,7 @@ func (th theme) rowLine(entry tree.Entry, selected, top bool, width int, catalog
 		}
 		lead += th.status(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
 		title = style.Render(issue.Title)
-		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), th.assigneeText(issue.Assignee, catalogue, style))
+		tail = append(tail, style.Render(priorityLabel(issue.Priority)), th.assigneeText(issue.Assignee, catalogue, style))
 	}
 	if top {
 		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))

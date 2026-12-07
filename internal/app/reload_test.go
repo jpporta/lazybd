@@ -50,6 +50,16 @@ func TestRReloadsTheConfigAndAppliesItsSettings(t *testing.T) {
 			},
 		},
 		{
+			name:   "copy actions",
+			config: "[[copy]]\nname = \"copy-id\"\nkeys = [\"x\"]\ntemplate = \"{id}\"\n",
+			check: func(t *testing.T, s *session) {
+				s.press("x")
+				if want := []string{"seed-a"}; !slices.Equal(s.copied, want) {
+					t.Errorf("after the reload x copied %q, want %q", s.copied, want)
+				}
+			},
+		},
+		{
 			name:   "the clipboard command",
 			config: `clipboard = ["wl-copy"]`,
 			check: func(t *testing.T, s *session) {

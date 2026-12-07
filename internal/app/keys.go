@@ -1,6 +1,8 @@
 package app
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,7 +15,8 @@ import (
 // the detail page.
 type action string
 
-// The actions a key can be bound to.
+// The actions a key can be bound to. A copy action is an action too, named
+// as the config file names it.
 const (
 	actDown         action = "down"
 	actUp           action = "up"
@@ -32,8 +35,6 @@ const (
 	actSetStatus     action = "set_status"
 	actSetPriority   action = "set_priority"
 	actCloseOrReopen action = "close_or_reopen"
-	actCopyID        action = "id"
-	actCopyPrompt    action = "prompt"
 
 	actFilterText   action = "filter_text"
 	actFilterReady  action = "filter_ready"
@@ -47,15 +48,18 @@ const (
 	actQuit         action = "quit"
 )
 
-// keyMap is the keys each action is bound to.
+// keyMap is the keys each action, copy actions included, is bound to.
 type keyMap map[action][]string
 
-// newKeyMap returns the key map of keys, the keys the Config binds each
-// action to by name.
-func newKeyMap(keys map[string][]string) keyMap {
+// newKeyMap returns the key map of cfg: the keys it binds each action and
+// each copy action to.
+func newKeyMap(cfg config.Config) keyMap {
 	k := keyMap{}
-	for name, bound := range keys {
+	for name, bound := range cfg.Keys {
 		k[action(name)] = bound
+	}
+	for _, c := range cfg.Copy {
+		k[action(c.Name)] = c.Keys
 	}
 	return k
 }
@@ -87,20 +91,17 @@ func (p press) is(a action) bool {
 func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
 	p = press{key: key, text: text}
 	completes, begins := false, false
-	for _, group := range config.ActionGroups() {
-		for _, a := range group.Actions {
-			name := action(a.Name)
-			for _, bound := range k[name] {
-				single, isDoubled := doubledOf(bound)
-				switch {
-				case bound == key:
+	for _, name := range slices.Sorted(maps.Keys(k)) {
+		for _, bound := range k[name] {
+			single, isDoubled := doubledOf(bound)
+			switch {
+			case bound == key:
+				p.actions = append(p.actions, name)
+			case isDoubled && single == key:
+				begins = true
+				if pending == key {
+					completes = true
 					p.actions = append(p.actions, name)
-				case isDoubled && single == key:
-					begins = true
-					if pending == key {
-						completes = true
-						p.actions = append(p.actions, name)
-					}
 				}
 			}
 		}

@@ -28,9 +28,10 @@ type helpOverlay struct {
 }
 
 // newHelp returns the help overlay, drawn in th, listing warnings, the
-// mistakes in the config file, and the keys bound in keys.
-func newHelp(keys keyMap, warnings []config.Warning, th theme) helpOverlay {
-	h := helpOverlay{bindings: helpLines(keys, th), warnings: warnings, th: th}
+// mistakes in the config file, and the keys bound in keys to each action of
+// groups.
+func newHelp(keys keyMap, groups []config.ActionGroup, warnings []config.Warning, th theme) helpOverlay {
+	h := helpOverlay{bindings: helpLines(keys, groups, th), warnings: warnings, th: th}
 	if down, up := keys[actDown], keys[actUp]; len(down) > 0 && len(up) > 0 {
 		h.scroll = keyLabel(down[0]) + "/" + keyLabel(up[0])
 	}
@@ -82,12 +83,12 @@ type helpLine struct {
 	key, does string
 }
 
-// helpLines returns the lines the help box lists below its title: each
-// group of actions under its heading, a line for every key bound in keys,
-// then how to close help. A key bound to several actions of one
-// group, such as - for go up and back, has one line saying what each does.
-func helpLines(keys keyMap, th theme) []string {
-	table := config.ActionGroups()
+// helpLines returns the lines the help box lists below its title: each of
+// table's groups under its heading, a line for every key bound in keys to
+// one of its actions, then how to close help. A key bound to several actions
+// of one group, such as - for go up and back, has one line saying what each
+// does.
+func helpLines(keys keyMap, table []config.ActionGroup, th theme) []string {
 	groups := make([][]helpLine, len(table))
 	width := 0
 	for i, group := range table {

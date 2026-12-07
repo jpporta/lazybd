@@ -31,8 +31,8 @@ var keyMap = []struct {
 	{key: "t", says: "status"},
 	{key: "p", says: "priority"},
 	{key: "d", says: "reopen"},
-	{key: "y", says: "copy the id"},
-	{key: "Y", says: "copy /implement-spec"},
+	{key: "y", says: `copy "seed-a"`},
+	{key: "Y", says: `copy "/implement-spec seed-a"`},
 	{key: "/", says: "filter"},
 	{key: "e", says: "Ready"},
 	{key: "m", says: "Me"},
@@ -94,8 +94,8 @@ func TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder(t *testing.T) {
 │   t       set the status                                         │
 │   p       set the priority                                       │
 │   d       close, or reopen a Closed Issue                        │
-│   y       copy the id                                            │
-│   Y       copy /implement-spec and the id                        │
+│   y       copy "seed-a"                                          │
+│   Y       copy "/implement-spec seed-a"                          │
 │                                                                  │
 │ Filters                                                          │
 │   /       filter by id and title; Enter keeps it, Esc clears it  │
