@@ -37,16 +37,16 @@ type theme struct {
 func newTheme(t config.Theme) theme {
 	th := theme{
 		heading:    coloured(lipgloss.NewStyle().Bold(true), t.Heading),
-		statusLine: fainter(lipgloss.NewStyle(), t.StatusLine),
+		statusLine: colouredOrFaint(lipgloss.NewStyle(), t.StatusLine),
 		selected:   lipgloss.NewStyle().Bold(true).Reverse(true),
-		unassigned: fainter(lipgloss.NewStyle().Italic(true), t.Unassigned),
+		unassigned: colouredOrFaint(lipgloss.NewStyle().Italic(true), t.Unassigned),
 		agent:      coloured(lipgloss.NewStyle(), t.Agent),
 		failure:    coloured(lipgloss.NewStyle(), t.Failure),
-		secondary:  fainter(lipgloss.NewStyle(), t.Secondary),
+		secondary:  colouredOrFaint(lipgloss.NewStyle(), t.Secondary),
 		box:        boxFrame(),
 		statuses:   t.Status,
 	}
-	if t.Cursor.Set() {
+	if t.Cursor.HasColour() {
 		th.selected = coloured(lipgloss.NewStyle().Bold(true), t.Cursor.Foreground)
 		if t.Cursor.Background != "" {
 			th.selected = th.selected.Background(lipgloss.Color(string(t.Cursor.Background)))
@@ -66,9 +66,9 @@ func coloured(style lipgloss.Style, c config.Colour) lipgloss.Style {
 	return style.Foreground(lipgloss.Color(string(c)))
 }
 
-// fainter returns style in colour c, or faint when c is no colour: a colour
-// replaces faintness, which would dim it.
-func fainter(style lipgloss.Style, c config.Colour) lipgloss.Style {
+// colouredOrFaint returns style in colour c, or faint when c is no colour:
+// a colour replaces faintness, which would dim it.
+func colouredOrFaint(style lipgloss.Style, c config.Colour) lipgloss.Style {
 	if c == "" {
 		return style.Faint(true)
 	}

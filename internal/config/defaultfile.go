@@ -155,7 +155,7 @@ func writeColors(b *strings.Builder, t Theme) {
 	}
 	b.WriteString("# The colours of the row under the cursor, which is in reverse video unless it\n")
 	b.WriteString("# has a colour.\n")
-	if t.Cursor.Set() {
+	if t.Cursor.HasColour() {
 		fmt.Fprintf(b, "cursor = { foreground = %q, background = %q }\n", t.Cursor.Foreground, t.Cursor.Background)
 	} else {
 		b.WriteString(`# cursor = { foreground = "0", background = "6" }` + "\n")

@@ -44,8 +44,8 @@ type Cursor struct {
 	Foreground, Background Colour
 }
 
-// Set reports whether c gives the cursor row any colour.
-func (c Cursor) Set() bool {
+// HasColour reports whether c gives the cursor row any colour.
+func (c Cursor) HasColour() bool {
 	return c.Foreground != "" || c.Background != ""
 }
 
