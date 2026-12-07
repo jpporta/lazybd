@@ -132,7 +132,7 @@ func (p *parser) keysTable(value any) {
 			p.warn(path, "unknown action %q", name)
 			continue
 		}
-		if keys, ok := p.keyList(path, name, table[name]); ok {
+		if keys, ok := p.keyList(path, path, name, table[name]); ok {
 			p.bound = append(p.bound, boundKeys{name: name, keys: keys, path: path})
 		}
 	}
@@ -140,30 +140,31 @@ func (p *parser) keysTable(value any) {
 
 // keyList returns the keys value, the entry at path binding the action
 // name, lists, each spelled as Bubble Tea spells it, and false, with a
-// Warning, when value is not an array of keys.
-func (p *parser) keyList(path, name string, value any) ([]string, bool) {
+// Warning, when value is not an array of keys. Warnings call the entry
+// label.
+func (p *parser) keyList(path, label, name string, value any) ([]string, bool) {
 	items, ok := value.([]any)
 	if !ok {
-		p.warn(path, "%s must be an array of keys such as [\"j\"]", path)
+		p.warn(path, "%s must be an array of keys such as [\"j\"]", label)
 		return nil, false
 	}
 	keys := []string{}
 	for _, item := range items {
 		s, ok := item.(string)
 		if !ok {
-			p.warn(path, "%s must be an array of keys such as [\"j\"]", path)
+			p.warn(path, "%s must be an array of keys such as [\"j\"]", label)
 			return nil, false
 		}
 		key, ok := parseKey(s)
 		if _, isDoubled := doubledOf(s); !ok && isDoubled {
 			if name != TopAction {
-				p.warn(path, "%s: %q is not a key; only %s accepts a doubled key such as \"gg\"", path, s, TopAction)
+				p.warn(path, "%s: %q is not a key; only %s accepts a doubled key such as \"gg\"", label, s, TopAction)
 				return nil, false
 			}
 			key, ok = s, true
 		}
 		if !ok {
-			p.warn(path, "%s: %q is not a key", path, s)
+			p.warn(path, "%s: %q is not a key", label, s)
 			return nil, false
 		}
 		if !slices.Contains(keys, key) {
@@ -173,11 +174,12 @@ func (p *parser) keyList(path, name string, value any) ([]string, bool) {
 	return keys, true
 }
 
-// resolveKeys sets the keys of every action from the actions the [keys]
-// table binds. An action the table binds has exactly the keys it lists. A
-// key it lists is taken from any action it leaves out that holds that key
-// by default. Two actions the table binds to the same key are a Warning, and
-// both keep their default keys.
+// resolveKeys sets the keys of every action and copy action from those the
+// [keys] table and the [[copy]] entries bind. One they bind has exactly the
+// keys they list. A key they list is taken from any action or copy action
+// they leave out that holds that key by default. Two they bind to the same
+// key are a Warning, and both keep their default keys. A copy action left
+// with no keys is dropped.
 //
 // The one exception is a key two actions both hold by default, as go_up and
 // back hold -: they act in different views, and the default file, which
@@ -185,6 +187,9 @@ func (p *parser) keyList(path, name string, value any) ([]string, bool) {
 // Such a key is neither a clash nor taken from the other action.
 func (p *parser) resolveKeys() {
 	defaults := defaultKeys()
+	for _, c := range defaultCopyActions() {
+		defaults[c.Name] = c.Keys
+	}
 	reverted := map[string]bool{}
 	for j, b := range p.bound {
 		for _, a := range p.bound[:j] {
@@ -200,13 +205,11 @@ func (p *parser) resolveKeys() {
 			bound = append(bound, b)
 		}
 	}
-	keys := map[string][]string{}
-	for name, def := range defaults {
+	keysOf := func(name string) []string {
 		if i := slices.IndexFunc(bound, func(b boundKeys) bool { return b.name == name }); i >= 0 {
-			keys[name] = bound[i].keys
-			continue
+			return bound[i].keys
 		}
-		keys[name] = slices.DeleteFunc(slices.Clone(def), func(key string) bool {
+		return slices.DeleteFunc(slices.Clone(defaults[name]), func(key string) bool {
 			for _, b := range bound {
 				if _, ok := clashingKey(defaults, b, boundKeys{name: name, keys: []string{key}}); ok {
 					return true
@@ -215,7 +218,18 @@ func (p *parser) resolveKeys() {
 			return false
 		})
 	}
+	keys := map[string][]string{}
+	for name := range defaultKeys() {
+		keys[name] = keysOf(name)
+	}
 	p.config.Keys = keys
+	copies := []CopyAction{}
+	for _, c := range p.config.Copy {
+		if c.Keys = keysOf(c.Name); len(c.Keys) > 0 {
+			copies = append(copies, c)
+		}
+	}
+	p.config.Copy = copies
 }
 
 // clashingKey returns a key of b that conflicts with a key of a, and false

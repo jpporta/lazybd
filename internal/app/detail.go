@@ -70,13 +70,13 @@ func (m Model) detailOpen() bool {
 
 // detailKey handles a key press on the detail page: down and up scroll by a
 // line, half_page_down and half_page_up by half a page, top and bottom go to
-// the top and bottom, id and prompt copy the Issue's id and prompt, and back
+// the top and bottom, copy actions copy from the page's Issue, and back
 // returns to the listing. Every other key does nothing.
 func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.detail.offset, len(m.detail.lines), m.halfPage()); ok {
 		return m.scrollDetail(to), nil
 	}
-	if cmd, ok := m.copyKey(p, m.detail.id); ok {
+	if cmd, ok := m.copyKey(p, m.detailIssue()); ok {
 		return m, cmd
 	}
 	if p.is(actBack) {
@@ -189,7 +189,7 @@ func (th theme) detailBlocks(d beads.Detail, width int, md markdownRenderer) [][
 	}
 
 	details := [][]string{
-		th.field("Priority", fmt.Sprintf("P%d", d.Priority), width),
+		th.field("Priority", priorityLabel(d.Priority), width),
 		th.field("Type", d.Type, width),
 	}
 	if len(d.Labels) > 0 {

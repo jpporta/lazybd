@@ -16,6 +16,10 @@ type ActionGroup struct {
 	Actions []Action
 }
 
+// IssueActionsHeading is the heading of the group of actions on an Issue,
+// which the help screen lists the copy actions under.
+const IssueActionsHeading = "Actions"
+
 // TopAction is the one action that accepts a doubled key, such as gg.
 const TopAction = "top"
 
@@ -42,14 +46,12 @@ func ActionGroups() []ActionGroup {
 			{"open_detail", []string{"enter"}, "open the detail page of the row under the cursor"},
 			{"close_overlay", []string{"esc"}, "close what is open on top, or clear the text filter"},
 		}},
-		{Heading: "Actions", Actions: []Action{
+		{Heading: IssueActionsHeading, Actions: []Action{
 			{"assign_to_me", []string{"a"}, "assign to Me, or unassign when assigned to Me"},
 			{"pick_assignee", []string{"A"}, "pick an Assignee"},
 			{"set_status", []string{"t"}, "set the status"},
 			{"set_priority", []string{"p"}, "set the priority"},
 			{"close_or_reopen", []string{"d"}, "close, or reopen a Closed Issue"},
-			{"id", []string{"y"}, "copy the id"},
-			{"prompt", []string{"Y"}, "copy /implement-spec and the id"},
 		}},
 		{Heading: "Filters", Actions: []Action{
 			{"filter_text", []string{"/"}, "filter by id and title; Enter keeps it, Esc clears it"},

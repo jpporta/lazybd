@@ -73,6 +73,38 @@ func TestTheDefaultFileShowsEveryColour(t *testing.T) {
 	}
 }
 
+// Parsing alone cannot show the copy actions are documented: a default copy
+// action the file leaves out is kept too.
+func TestTheDefaultFileListsEveryCopyActionAndPlaceholder(t *testing.T) {
+	file := config.DefaultFile()
+
+	for _, want := range []string{
+		"[[copy]]\nname = \"id\"\nkeys = [\"y\"]\ntemplate = \"{id}\"\n",
+		"[[copy]]\nname = \"prompt\"\nkeys = [\"Y\"]\ntemplate = \"/implement-spec {id}\"\n",
+	} {
+		if !containsAcrossComments(file, want) {
+			t.Errorf("the default file, without its comments, has no\n%s\nin:\n%s", want, file)
+		}
+	}
+	for _, placeholder := range []string{"{id}", "{title}", "{status}", "{type}", "{priority}", "{assignee}", "{parent}"} {
+		if !strings.Contains(file, "\n#   "+placeholder+" ") {
+			t.Errorf("the default file does not explain the placeholder %s:\n%s", placeholder, file)
+		}
+	}
+}
+
+// containsAcrossComments reports whether file holds want once the comment
+// lines between its settings are left out.
+func containsAcrossComments(file, want string) bool {
+	var settings []string
+	for l := range strings.Lines(file) {
+		if !strings.HasPrefix(l, "#") {
+			settings = append(settings, l)
+		}
+	}
+	return strings.Contains(strings.Join(settings, ""), want)
+}
+
 func TestTheDefaultFileSetsEverySetting(t *testing.T) {
 	file := config.DefaultFile()
 

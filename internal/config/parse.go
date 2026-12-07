@@ -66,6 +66,8 @@ func (p *parser) setting(name string, value any) {
 		p.startup(path, value)
 	case "colors":
 		p.colors([]string{name}, value)
+	case "copy":
+		p.copyEntries(value)
 	default:
 		kind := "setting"
 		if isTable(value) {
