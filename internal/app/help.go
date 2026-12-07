@@ -5,42 +5,53 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // helpOverlay lists every key binding in a box. Esc or ? closes it. When
 // the list is taller than the terminal, the motion keys scroll it.
 type helpOverlay struct {
-	// lines are the lines listed below the title.
-	lines []string
+	// bindings are the lines listing the key bindings.
+	bindings []string
+	// warnings are the mistakes in the config file, listed above them.
+	warnings []config.Warning
 	// offset is the index in lines of the first line shown.
 	offset int
 }
 
-// newHelp returns the help overlay listing the keys bound in keys.
-func newHelp(keys keyMap) helpOverlay {
-	return helpOverlay{lines: helpLines(keys)}
+// newHelp returns the help overlay listing warnings, the mistakes in the
+// config file, and the keys bound in keys.
+func newHelp(keys keyMap, warnings []config.Warning) helpOverlay {
+	return helpOverlay{bindings: helpLines(keys), warnings: warnings}
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
 	if p.is(actHelp) {
 		return nil, nil
 	}
-	rows := helpRows(sz)
-	if to, ok := motion(p, h.offset, len(h.lines), max(rows/2, 1)); ok {
-		h.offset = h.clampOffset(to, rows)
+	rows, lines := helpRows(sz), h.lines(sz)
+	if to, ok := motion(p, h.offset, len(lines), max(rows/2, 1)); ok {
+		h.offset = clampHelpOffset(to, rows, len(lines))
 	}
 	return h, nil
 }
 
 func (h helpOverlay) view(sz size) string {
-	rows := helpRows(sz)
+	rows, lines := helpRows(sz), h.lines(sz)
 	title := "Help"
-	if rows < len(h.lines) {
+	if rows < len(lines) {
 		title += " · j/k scroll"
 	}
-	offset := h.clampOffset(h.offset, rows)
-	shown := h.lines[offset:min(offset+rows, len(h.lines))]
+	offset := clampHelpOffset(h.offset, rows, len(lines))
+	shown := lines[offset:min(offset+rows, len(lines))]
 	return boxed(sz, append([]string{headingStyle.Render(title)}, shown...)...)
+}
+
+// lines returns the lines the help box lists below its title in a terminal
+// of size sz: the config file's warnings, then the key bindings.
+func (h helpOverlay) lines(sz size) []string {
+	return append(warningLines(h.warnings, innerWidth(sz)), h.bindings...)
 }
 
 // helpRows returns how many lines the help box shows in a terminal of size
@@ -49,10 +60,10 @@ func helpRows(sz size) int {
 	return boxRows(sz, 1)
 }
 
-// clampOffset returns offset, or the nearest offset that shows rows lines
-// without running past the end of h's lines.
-func (h helpOverlay) clampOffset(offset, rows int) int {
-	return max(min(offset, len(h.lines)-rows), 0)
+// clampHelpOffset returns offset, or the nearest offset that shows rows
+// lines without running past the end of the n lines help lists.
+func clampHelpOffset(offset, rows, n int) int {
+	return max(min(offset, n-rows), 0)
 }
 
 // helpLine is one line of the help box: a key and what it does.
