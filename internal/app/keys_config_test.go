@@ -445,3 +445,22 @@ func TestHelpListsEveryConfiguredKey(t *testing.T) {
 		t.Errorf("help does not say %q:\n%s", want, s.screen())
 	}
 }
+
+func TestEnterAndBackspaceStayFixedInThePickerWhenDownAndUpAreBoundToThem(t *testing.T) {
+	t.Parallel()
+	dir := bdtest.Seed(t)
+	s := launchWithConfig(t, bdtest.IsolatedExec(dir), "[keys]\ndown = [\"enter\"]\nup = [\"backspace\"]\n")
+	// down is no longer on j, so l lands on seed-a.1, assigned to Me.
+	s.press("l")
+	s.press("AQuinn Qx")
+
+	s.pressKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if !strings.Contains(s.screen(), "> Quinn Q█") {
+		t.Errorf("Backspace did not delete the last typed character:\n%s", s.screen())
+	}
+	s.pressKey(enter)
+
+	if got := assigneeInBd(t, dir, "seed-a.1"); got != "Quinn Q" {
+		t.Errorf("bd has the Assignee of seed-a.1 as %q, want %q\nscreen:\n%s", got, "Quinn Q", s.screen())
+	}
+}

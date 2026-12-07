@@ -99,16 +99,10 @@ func fuzzyMatch(name, query string) bool {
 
 func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 	matches := p.matches()
+	// Enter and Backspace come first: they carry no text, so a down or up
+	// binding on them would otherwise take them away from the picker.
 	switch {
-	case pr.key == "down" || pr.key == "ctrl+n" || pr.text == "" && pr.is(actDown):
-		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
-		return p, nil
-	case pr.key == "up" || pr.key == "ctrl+p" || pr.text == "" && pr.is(actUp):
-		p.cursor = max(p.cursor-1, 0)
-		return p, nil
-	}
-	switch pr.key {
-	case "enter":
+	case pr.key == "enter":
 		typed := strings.TrimSpace(p.query)
 		switch {
 		case len(matches) > 0 && matches[p.cursor].unassign:
@@ -119,12 +113,14 @@ func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 			return nil, p.assign(typed)
 		}
 		return nil, nil
-	case "backspace":
+	case pr.key == "backspace":
 		p.query, p.cursor = dropLastRune(p.query), 0
-	default:
-		if pr.text != "" {
-			p.query, p.cursor = p.query+pr.text, 0
-		}
+	case pr.key == "down" || pr.key == "ctrl+n" || pr.text == "" && pr.is(actDown):
+		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
+	case pr.key == "up" || pr.key == "ctrl+p" || pr.text == "" && pr.is(actUp):
+		p.cursor = max(p.cursor-1, 0)
+	case pr.text != "":
+		p.query, p.cursor = p.query+pr.text, 0
 	}
 	return p, nil
 }
