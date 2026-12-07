@@ -45,27 +45,71 @@ type session struct {
 	// in bd. clipboardErr, when set, makes every copy fail with it.
 	copied       []string
 	clipboardErr error
+	// config is the config file's text the application reads, or nil when
+	// there is no config file; configErr, when set, makes reading it fail.
+	config    *string
+	configErr error
 }
 
-// launch constructs the whole application around runner, reading Agents
-// from agentDirs, and runs its start-up commands to completion.
+// launch constructs the whole application around runner, with no config
+// file, reading Agents from agentDirs, and runs its start-up commands to
+// completion.
 func launch(t *testing.T, runner bd.Runner, agentDirs ...string) *session {
 	t.Helper()
-	s, startup := start(t, runner, agentDirs...)
+	return launchWith(t, runner, func(*session) {}, agentDirs...)
+}
+
+// launchWithConfig is launch with a config file whose text is config.
+func launchWithConfig(t *testing.T, runner bd.Runner, config string, agentDirs ...string) *session {
+	t.Helper()
+	return launchWith(t, runner, func(s *session) { s.config = &config }, agentDirs...)
+}
+
+// launchWith is launch with the session set up by setup before the
+// application is constructed.
+func launchWith(t *testing.T, runner bd.Runner, setup func(*session), agentDirs ...string) *session {
+	t.Helper()
+	s, startup := startWith(t, runner, setup, agentDirs...)
 	s.run(startup)
 	return s
 }
 
-// start constructs the whole application around runner, reading Agents from
-// agentDirs, and returns its start-up commands without running them, so a
-// test can press keys before the snapshot has loaded.
+// start constructs the whole application around runner, with no config
+// file, reading Agents from agentDirs, and returns its start-up commands
+// without running them, so a test can press keys before the snapshot has
+// loaded.
 func start(t *testing.T, runner bd.Runner, agentDirs ...string) (*session, tea.Cmd) {
 	t.Helper()
+	return startWith(t, runner, func(*session) {}, agentDirs...)
+}
+
+// startWith is start with the session set up by setup before the
+// application is constructed.
+func startWith(t *testing.T, runner bd.Runner, setup func(*session), agentDirs ...string) (*session, tea.Cmd) {
+	t.Helper()
 	s := &session{t: t, clock: launchedAt}
-	// No refresh timer: tests refresh by sending the tick message.
-	s.model = app.New(context.Background(), runner, s.copy, func() time.Time { return s.clock }, 0, agentDirs...)
+	setup(s)
+	s.model = app.New(context.Background(), runner, s.copy, testClock{s}, s.readConfig, agentDirs...)
 	return s, s.model.Init()
 }
+
+// readConfig is the config source the application reads.
+func (s *session) readConfig() (text string, found bool, err error) {
+	switch {
+	case s.configErr != nil:
+		return "", true, s.configErr
+	case s.config == nil:
+		return "", false, nil
+	}
+	return *s.config, true, nil
+}
+
+// testClock is the session's clock. It runs no timers: tests refresh by
+// sending the tick message, after moving the clock on.
+type testClock struct{ s *session }
+
+func (c testClock) Now() time.Time              { return c.s.clock }
+func (c testClock) After(time.Duration) tea.Cmd { return nil }
 
 // copy is the clipboard the application writes to.
 func (s *session) copy(text string) error {

@@ -17,6 +17,7 @@ import (
 	"github.com/jpporta/lazybd/internal/agents"
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
+	"github.com/jpporta/lazybd/internal/config"
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
@@ -27,10 +28,12 @@ type Model struct {
 	gateway beads.Gateway
 	// clipboard is where y and Y copy to.
 	clipboard Clipboard
-	// now reads the clock.
-	now func() time.Time
-	// every is how often the timer reloads the snapshot, or 0 for no timer.
-	every time.Duration
+	// clock reads the time and runs the refresh timer.
+	clock Clock
+	// config is the Config read from the config source at launch, and
+	// warnings the mistakes found in it.
+	config   config.Config
+	warnings []config.Warning
 
 	snapshot beads.Snapshot
 	err      error
@@ -43,6 +46,9 @@ type Model struct {
 	// reloads counts the reloads requested since launch; only the result of
 	// the latest is shown.
 	reloads int
+	// requestedAt is when the latest snapshot load was requested: the timer
+	// reloads once the refresh interval has passed since.
+	requestedAt time.Time
 	// loading is set while the latest snapshot load, at launch or for a
 	// reload, has not returned.
 	loading bool
@@ -91,18 +97,44 @@ type position struct {
 	cursor, offset int
 }
 
-// New returns the application reading beads through runner and the time
-// through now, copying to clipboard, reloading the snapshot every so often;
-// every of 0 starts no timer, leaving reloads to Tick messages and the r key.
-// ctx bounds every bd call the application makes. The agent catalogue is
-// read from agentDirs, the user-level and repository-level agent definition
-// directories.
-func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, now func() time.Time, every time.Duration, agentDirs ...string) Model {
+// New returns the application reading beads through runner, the time and
+// the refresh timer through clock, and its Config through source, copying to
+// clipboard. ctx bounds every bd call the application makes. The agent
+// catalogue is read from agentDirs, the user-level and repository-level
+// agent definition directories.
+func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock, source config.Source, agentDirs ...string) Model {
+	cfg, warnings := config.Load(source)
 	// Init starts the launch's snapshot load.
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, now: now, every: every, agentDirs: agentDirs, loading: true}
+	m := Model{
+		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
+		config: cfg, warnings: warnings, agentDirs: agentDirs,
+		loading: true, requestedAt: clock.Now(),
+	}
+	return m.say(warningMessage(warnings))
 }
 
-// Tick is the refresh timer's message: it reloads the snapshot, unless a
+// Clock is the time as the application reads it, and its refresh timer.
+type Clock interface {
+	// Now returns the current time.
+	Now() time.Time
+	// After returns the command sending Tick once d has passed, or nil when
+	// the clock runs no timers.
+	After(d time.Duration) tea.Cmd
+}
+
+// SystemClock is the computer's clock.
+type SystemClock struct{}
+
+// Now returns the current time.
+func (SystemClock) Now() time.Time { return time.Now() }
+
+// After returns the command sending Tick once d has passed.
+func (SystemClock) After(d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return Tick{} })
+}
+
+// Tick is the refresh timer's message: it reloads the snapshot once the
+// refresh interval has passed since the latest load was requested, unless a
 // load is still in flight. A bd slower than the timer then shows each result
 // it returns, rather than every result being superseded before it arrives.
 type Tick struct{}
@@ -158,7 +190,7 @@ func (m Model) identifyMe() tea.Msg {
 func (m Model) loadSnapshot(reload int) tea.Cmd {
 	return func() tea.Msg {
 		snap, err := m.gateway.LoadSnapshot(m.ctx)
-		return snapshotLoaded{reload: reload, snapshot: snap, err: err, at: m.now()}
+		return snapshotLoaded{reload: reload, snapshot: snap, err: err, at: m.clock.Now()}
 	}
 }
 
@@ -166,16 +198,29 @@ func (m Model) loadSnapshot(reload int) tea.Cmd {
 func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
 	m.loading = true
+	m.requestedAt = m.clock.Now()
 	return m, m.loadSnapshot(m.reloads)
 }
 
-// nextTick returns the command sending the next Tick, or nil when there is no
-// timer.
+// nextTick returns the command sending the next Tick a refresh interval from
+// now.
 func (m Model) nextTick() tea.Cmd {
-	if m.every <= 0 {
-		return nil
+	return m.clock.After(m.config.RefreshInterval)
+}
+
+// tick handles the refresh timer's Tick: it reloads the snapshot once a
+// refresh interval has passed since the latest load was requested, and sets
+// the timer for the next one. A load requested since the timer was set, by
+// the r key or a write, puts the next reload off until an interval after it.
+func (m Model) tick() (Model, tea.Cmd) {
+	if m.loading {
+		return m, m.nextTick()
 	}
-	return tea.Tick(m.every, func(time.Time) tea.Msg { return Tick{} })
+	if wait := m.config.RefreshInterval - m.clock.Now().Sub(m.requestedAt); wait > 0 {
+		return m, m.clock.After(wait)
+	}
+	m, reload := m.reload()
+	return m, tea.Batch(reload, m.nextTick())
 }
 
 // nameRepository reads the repository's name. Failing to read it leaves the
@@ -195,11 +240,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotLoaded:
 		m = m.showSnapshot(msg)
 	case Tick:
-		if m.loading {
-			return m, m.nextTick()
-		}
-		m, reload := m.reload()
-		return m, tea.Batch(reload, m.nextTick())
+		return m.tick()
 	case repositoryNamed:
 		m.repository = msg.name
 	case catalogueRead:
@@ -281,7 +322,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "q", "ctrl+c":
 		return m, tea.Quit
 	case "?":
-		m.overlay = helpOverlay{}
+		m.overlay = helpOverlay{warnings: m.warnings}
 		return m, nil
 	case "r":
 		return m.reload()

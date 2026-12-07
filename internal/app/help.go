@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // binding is one line of the help overlay: a key and what it does.
@@ -58,42 +60,50 @@ var keyMap = []keyGroup{
 // helpOverlay lists every key binding in a box. Esc or ? closes it. When
 // the list is taller than the terminal, the motion keys scroll it.
 type helpOverlay struct {
-	// offset is the index in helpLines of the first line shown.
+	// offset is the index in lines of the first line shown.
 	offset int
+	// warnings are the mistakes in the config file, listed at the top.
+	warnings []config.Warning
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
 	if p.key == "?" {
 		return nil, nil
 	}
-	rows := helpRows(sz)
-	if to, ok := motion(p, h.offset, len(helpLines), max(rows/2, 1)); ok {
-		h.offset = clampHelpOffset(to, rows)
+	rows, lines := helpRows(sz), h.lines(sz)
+	if to, ok := motion(p, h.offset, len(lines), max(rows/2, 1)); ok {
+		h.offset = clampHelpOffset(to, rows, len(lines))
 	}
 	return h, nil
 }
 
 func (h helpOverlay) view(sz size) string {
-	rows := helpRows(sz)
+	rows, lines := helpRows(sz), h.lines(sz)
 	title := "Help"
-	if rows < len(helpLines) {
+	if rows < len(lines) {
 		title += " · j/k scroll"
 	}
-	offset := clampHelpOffset(h.offset, rows)
-	shown := helpLines[offset:min(offset+rows, len(helpLines))]
+	offset := clampHelpOffset(h.offset, rows, len(lines))
+	shown := lines[offset:min(offset+rows, len(lines))]
 	return boxed(sz, append([]string{headingStyle.Render(title)}, shown...)...)
 }
 
-// helpRows returns how many lines of helpLines the help box shows in a
+// lines returns the lines the help box lists below its title in a terminal
+// of size sz: the config file's warnings, then helpLines.
+func (h helpOverlay) lines(sz size) []string {
+	return append(warningLines(h.warnings, innerWidth(sz)), helpLines...)
+}
+
+// helpRows returns how many of its lines the help box shows in a
 // terminal of size sz: the rows left below its border and title.
 func helpRows(sz size) int {
 	return boxRows(sz, 1)
 }
 
 // clampHelpOffset returns offset, or the nearest offset that shows rows
-// lines without running past the end of helpLines.
-func clampHelpOffset(offset, rows int) int {
-	return max(min(offset, len(helpLines)-rows), 0)
+// lines without running past the end of the n lines help lists.
+func clampHelpOffset(offset, rows, n int) int {
+	return max(min(offset, n-rows), 0)
 }
 
 // helpLines are the lines the help box lists below its title: each group of
