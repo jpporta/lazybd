@@ -55,6 +55,10 @@ func (p *parser) setting(name string, value any) {
 	switch name {
 	case "refresh_interval":
 		p.config.RefreshInterval = p.duration(path, value, p.config.RefreshInterval)
+	case "clipboard":
+		p.config.Clipboard = p.command(path, value, p.config.Clipboard)
+	case "startup":
+		p.startup(path, value)
 	case "colors":
 		p.colors([]string{name}, value)
 	default:
@@ -84,6 +88,71 @@ func (p *parser) duration(path string, value any, def time.Duration) time.Durati
 		return def
 	}
 	return d
+}
+
+// startup applies the [startup] table at path, as joinPath spells it, whose
+// value is value.
+func (p *parser) startup(path string, value any) {
+	table, ok := value.(map[string]any)
+	if !ok {
+		p.warn(path, "%s must be a table of show_closed, ready and mine", path)
+		return
+	}
+	filters := map[string]*bool{
+		"show_closed": &p.config.Startup.ShowClosed,
+		"ready":       &p.config.Startup.Ready,
+		"mine":        &p.config.Startup.Mine,
+	}
+	for name, v := range table {
+		at := joinPath([]string{"startup", name})
+		filter, known := filters[name]
+		if !known {
+			p.warn(at, "unknown setting %q", at)
+			continue
+		}
+		*filter = p.boolean(at, v, *filter)
+	}
+}
+
+// boolean returns the boolean value at path, as joinPath spells it, or def,
+// with a Warning, when value is not one.
+func (p *parser) boolean(path string, value any, def bool) bool {
+	b, ok := value.(bool)
+	if !ok {
+		p.warn(path, "%s must be true or false", path)
+		return def
+	}
+	return b
+}
+
+// command returns the command value at path, as joinPath spells it, spells:
+// an array of strings, the program first, whose program is not empty. It
+// returns def, with a Warning, when value is not one.
+func (p *parser) command(path string, value any, def []string) []string {
+	values, _ := value.([]any)
+	argv := make([]string, 0, len(values))
+	for _, v := range values {
+		s, ok := v.(string)
+		if !ok {
+			break
+		}
+		argv = append(argv, s)
+	}
+	if len(argv) == 0 || len(argv) != len(values) || argv[0] == "" {
+		p.warn(path, "%s must be a command and its arguments, such as %s", path, tomlStrings(def))
+		return def
+	}
+	return argv
+}
+
+// tomlStrings spells values as a TOML array of strings, as
+// ["xclip", "-selection"].
+func tomlStrings(values []string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = strconv.Quote(v)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
 // warn adds a Warning about the key at path, as joinPath spells it.

@@ -15,14 +15,30 @@ const FileName = "config.toml"
 type Config struct {
 	// RefreshInterval is how often lazybd reloads the snapshot on its own.
 	RefreshInterval time.Duration
+	// Clipboard is the command every copy runs with the copied text on its
+	// standard input: the program, then its arguments.
+	Clipboard []string
+	// Startup is the filters lazybd launches with.
+	Startup Startup
 	// Theme is the colour of each part of the screen.
 	Theme Theme
+}
+
+// Startup is the filters lazybd launches with. Their keys still toggle them
+// afterwards.
+type Startup struct {
+	// ShowClosed shows Closed Issues too.
+	ShowClosed bool
+	// Ready shows only Ready Issues.
+	Ready bool
+	// Mine shows only the Issues assigned to Me.
+	Mine bool
 }
 
 // Default returns the built-in Config: what lazybd uses with no config
 // file, and for each setting a file leaves out or gets wrong.
 func Default() Config {
-	return Config{RefreshInterval: 3 * time.Second, Theme: defaultTheme()}
+	return Config{RefreshInterval: 3 * time.Second, Clipboard: []string{"pbcopy"}, Theme: defaultTheme()}
 }
 
 // Source reads the config file. It returns the file's text, found false when
