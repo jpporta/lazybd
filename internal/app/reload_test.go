@@ -50,6 +50,31 @@ func TestRReloadsTheConfigAndAppliesItsSettings(t *testing.T) {
 			},
 		},
 		{
+			name:   "a status colour",
+			config: "[colors.status]\nopen = " + pink,
+			check: func(t *testing.T, s *session) {
+				s.press("f")
+				if got := s.drawnWith("○"); !strings.Contains(";"+got+";", ";"+pinkFg+";") {
+					t.Errorf("after the reload the open status is drawn with %q, want %q", got, pinkFg)
+				}
+			},
+		},
+		{
+			name:   "a removed default copy action",
+			config: "[[copy]]\nname = \"id\"\nkeys = []\n",
+			check: func(t *testing.T, s *session) {
+				s.press("y")
+				if len(s.copied) > 0 {
+					t.Errorf("after the reload y, no longer bound, copied %q", s.copied)
+				}
+				s.resize(120, 50)
+				s.press("?")
+				if line := s.bindingLine("y"); line != "" {
+					t.Errorf("after the reload help still lists y: %q\n%s", line, s.screen())
+				}
+			},
+		},
+		{
 			name:   "copy actions",
 			config: "[[copy]]\nname = \"copy-id\"\nkeys = [\"x\"]\ntemplate = \"{id}\"\n",
 			check: func(t *testing.T, s *session) {
