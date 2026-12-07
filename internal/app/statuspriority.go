@@ -29,7 +29,7 @@ func (m Model) openPriorityPrompt() Model {
 	if issue, ok := m.actedOn(); ok {
 		id := issue.ID
 		m.overlay = priorityPrompt{id: id, th: m.theme(), set: func(priority int) tea.Cmd {
-			return m.write(fmt.Sprintf("%s priority set to P%d", id, priority), func(ctx context.Context) error {
+			return m.write(fmt.Sprintf("%s priority set to %s", id, priorityLabel(priority)), func(ctx context.Context) error {
 				return m.gateway.SetPriority(ctx, id, priority)
 			})
 		}}

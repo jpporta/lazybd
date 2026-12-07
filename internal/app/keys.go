@@ -44,12 +44,7 @@ type press struct {
 
 // is reports whether p triggers a.
 func (p press) is(a action) bool {
-	for _, b := range p.actions {
-		if b == a {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(p.actions, a)
 }
 
 // press returns the press of key, typing text, given the key pressed just
