@@ -23,9 +23,10 @@ func Parse(text string) (Config, []Warning) {
 		return Default(), []Warning{invalidTOML(err)}
 	}
 	p := parser{lines: keyLines(text), config: Default()}
-	for _, name := range p.inFileOrder(doc) {
+	for _, name := range p.inFileOrder(nil, doc) {
 		p.setting(name, doc[name])
 	}
+	p.resolveKeys()
 	slices.SortStableFunc(p.warnings, func(a, b Warning) int { return cmp.Compare(a.Line, b.Line) })
 	return p.config, p.warnings
 }
@@ -47,6 +48,8 @@ type parser struct {
 	lines    map[string]int
 	config   Config
 	warnings []Warning
+	// bound are the actions the [keys] table binds, in file order.
+	bound []boundKeys
 }
 
 // setting applies the top-level setting name, whose value is value.
@@ -55,6 +58,8 @@ func (p *parser) setting(name string, value any) {
 	switch name {
 	case "refresh_interval":
 		p.config.RefreshInterval = p.duration(path, value, p.config.RefreshInterval)
+	case "keys":
+		p.keysTable(value)
 	default:
 		kind := "setting"
 		if isTable(value) {
@@ -89,15 +94,16 @@ func (p *parser) warn(path, format string, args ...any) {
 	p.warnings = append(p.warnings, Warning{Line: p.lines[path], Message: fmt.Sprintf(format, args...)})
 }
 
-// inFileOrder returns the top-level keys of table in the order of the lines
-// they are first on, so that settings apply in file order.
-func (p *parser) inFileOrder(table map[string]any) []string {
+// inFileOrder returns the keys of table, the table at the key path prefix,
+// in the order of the lines they are first on, so that settings apply in
+// file order.
+func (p *parser) inFileOrder(prefix []string, table map[string]any) []string {
 	names := make([]string, 0, len(table))
 	for name := range table {
 		names = append(names, name)
 	}
 	slices.SortFunc(names, func(a, b string) int {
-		lineA, lineB := p.lines[joinPath([]string{a})], p.lines[joinPath([]string{b})]
+		lineA, lineB := p.lines[joinPath(append(slices.Clip(prefix), a))], p.lines[joinPath(append(slices.Clip(prefix), b))]
 		return cmp.Or(cmp.Compare(lineA, lineB), cmp.Compare(a, b))
 	})
 	return names

@@ -1,19 +1,24 @@
 package app
 
 import (
-	"fmt"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jpporta/lazybd/internal/config"
 )
 
-// helpOverlay lists every key binding in a box. Esc or ? closes it. When
-// the list is taller than the terminal, the motion keys scroll it.
+// helpOverlay lists every key binding in a box. Esc, close_overlay or help
+// closes it. When the list is taller than the terminal, the motion keys
+// scroll it.
 type helpOverlay struct {
 	// bindings are the lines listing the key bindings.
 	bindings []string
+	// scroll names the keys that scroll help, as j/k, or is "" when down or
+	// up has no key.
+	scroll string
 	// warnings are the mistakes in the config file, listed above them.
 	warnings []config.Warning
 	// offset is the index in lines of the first line shown.
@@ -23,7 +28,11 @@ type helpOverlay struct {
 // newHelp returns the help overlay listing warnings, the mistakes in the
 // config file, and the keys bound in keys.
 func newHelp(keys keyMap, warnings []config.Warning) helpOverlay {
-	return helpOverlay{bindings: helpLines(keys), warnings: warnings}
+	h := helpOverlay{bindings: helpLines(keys), warnings: warnings}
+	if down, up := keys[actDown], keys[actUp]; len(down) > 0 && len(up) > 0 {
+		h.scroll = keyLabel(down[0]) + "/" + keyLabel(up[0])
+	}
+	return h
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
@@ -40,8 +49,8 @@ func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
 func (h helpOverlay) view(sz size) string {
 	rows, lines := helpRows(sz), h.lines(sz)
 	title := "Help"
-	if rows < len(lines) {
-		title += " · j/k scroll"
+	if rows < len(lines) && h.scroll != "" {
+		title += " · " + h.scroll + " scroll"
 	}
 	offset := clampHelpOffset(h.offset, rows, len(lines))
 	shown := lines[offset:min(offset+rows, len(lines))]
@@ -72,31 +81,44 @@ type helpLine struct {
 }
 
 // helpLines returns the lines the help box lists below its title: each
-// group of the action table under its heading, a line for every key bound
-// in keys, then how to close help. A key bound to several actions of one
+// group of actions under its heading, a line for every key bound in keys,
+// then how to close help. A key bound to several actions of one
 // group, such as - for go up and back, has one line saying what each does.
 func helpLines(keys keyMap) []string {
-	groups := make([][]helpLine, len(actionTable))
+	table := config.ActionGroups()
+	groups := make([][]helpLine, len(table))
 	width := 0
-	for i, group := range actionTable {
-		for _, a := range group.actions {
-			for _, key := range keys[a.name] {
+	for i, group := range table {
+		for _, a := range group.Actions {
+			for _, key := range keys[action(a.Name)] {
 				label := keyLabel(key)
-				width = max(width, len(label))
+				width = max(width, ansi.StringWidth(label))
 				if j := slices.IndexFunc(groups[i], func(l helpLine) bool { return l.key == label }); j >= 0 {
-					groups[i][j].does += ", or " + a.does
+					groups[i][j].does += ", or " + a.Does
 					continue
 				}
-				groups[i] = append(groups[i], helpLine{label, a.does})
+				groups[i] = append(groups[i], helpLine{label, a.Does})
 			}
 		}
 	}
 	var lines []string
-	for i, group := range actionTable {
-		lines = append(lines, "", headingStyle.Render(group.heading))
+	for i, group := range table {
+		lines = append(lines, "", headingStyle.Render(group.Heading))
 		for _, l := range groups[i] {
-			lines = append(lines, fmt.Sprintf("  %-*s  %s", width, l.key, l.does))
+			lines = append(lines, "  "+l.key+strings.Repeat(" ", width-ansi.StringWidth(l.key))+"  "+l.does)
 		}
 	}
-	return append(lines, "", "Esc or ? closes help")
+	return append(lines, "", closesHelp(keys))
+}
+
+// closesHelp says which keys close help: Esc, which closes every overlay,
+// then the keys of close_overlay and help in keys.
+func closesHelp(keys keyMap) string {
+	labels := []string{keyLabel("esc")}
+	for _, key := range slices.Concat(keys[actCloseOverlay], keys[actHelp]) {
+		if label := keyLabel(key); !slices.Contains(labels, label) {
+			labels = append(labels, label)
+		}
+	}
+	return strings.Join(labels, " or ") + " closes help"
 }

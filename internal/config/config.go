@@ -15,12 +15,15 @@ const FileName = "config.toml"
 type Config struct {
 	// RefreshInterval is how often lazybd reloads the snapshot on its own.
 	RefreshInterval time.Duration
+	// Keys are the keys each action, by the name ActionGroups gives it, is
+	// bound to.
+	Keys map[string][]string
 }
 
 // Default returns the built-in Config: what lazybd uses with no config
 // file, and for each setting a file leaves out or gets wrong.
 func Default() Config {
-	return Config{RefreshInterval: 3 * time.Second}
+	return Config{RefreshInterval: 3 * time.Second, Keys: defaultKeys()}
 }
 
 // Source reads the config file. It returns the file's text, found false when

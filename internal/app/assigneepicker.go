@@ -12,8 +12,9 @@ import (
 
 // assigneePicker is the picker A opens on an Issue: unassignedEntry, then
 // every Assignee in the snapshot and every Agent in the catalogue. Typed
-// text narrows the entries by fuzzy match; up and down (or ctrl-p and
-// ctrl-n) move the cursor, and Enter assigns the entry under it, or the text
+// text narrows the entries by fuzzy match; the up and down arrows, ctrl-p
+// and ctrl-n, and keys of the up and down actions that type no text move the
+// cursor, and Enter assigns the entry under it, or the text
 // typed when no entry matches. Esc closes it without a write.
 type assigneePicker struct {
 	// id is the Issue being assigned.
@@ -96,6 +97,14 @@ func fuzzyMatch(name, query string) bool {
 
 func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 	matches := p.matches()
+	switch {
+	case pr.key == "down" || pr.key == "ctrl+n" || pr.text == "" && pr.is(actDown):
+		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
+		return p, nil
+	case pr.key == "up" || pr.key == "ctrl+p" || pr.text == "" && pr.is(actUp):
+		p.cursor = max(p.cursor-1, 0)
+		return p, nil
+	}
 	switch pr.key {
 	case "enter":
 		typed := strings.TrimSpace(p.query)
@@ -108,10 +117,6 @@ func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 			return nil, p.assign(typed)
 		}
 		return nil, nil
-	case "down", "ctrl+n":
-		p.cursor = min(p.cursor+1, max(len(matches)-1, 0))
-	case "up", "ctrl+p":
-		p.cursor = max(p.cursor-1, 0)
 	case "backspace":
 		p.query, p.cursor = dropLastRune(p.query), 0
 	default:
@@ -121,6 +126,8 @@ func (p assigneePicker) update(pr press, _ size) (overlay, tea.Cmd) {
 	}
 	return p, nil
 }
+
+func (assigneePicker) takesText() {}
 
 func (p assigneePicker) view(sz size) string {
 	lines := []string{

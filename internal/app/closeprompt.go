@@ -31,6 +31,8 @@ func (c closePrompt) update(p press, _ size) (overlay, tea.Cmd) {
 	return c, nil
 }
 
+func (closePrompt) takesText() {}
+
 func (c closePrompt) view(sz size) string {
 	reason := "reason (optional): " + c.reason + textCursor
 	// Keep the end of a long reason, where the cursor is, in view.

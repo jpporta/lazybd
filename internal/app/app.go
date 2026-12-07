@@ -110,7 +110,7 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 	// Init starts the launch's snapshot load.
 	m := Model{
 		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
-		config: cfg, warnings: warnings, keys: defaultKeys(), agentDirs: agentDirs,
+		config: cfg, warnings: warnings, keys: newKeyMap(cfg.Keys), agentDirs: agentDirs,
 		loading: true, requestedAt: clock.Now(),
 	}
 	return m.say(warningMessage(warnings))
@@ -306,8 +306,9 @@ func sameEntry(a, b tree.Entry) bool {
 	return a.NoEpic == b.NoEpic && a.Issue.ID == b.Issue.ID
 }
 
-// keyPress handles a key press: the open overlay takes it, then quit, help
-// and refresh act in both views, and any other key goes to the view shown.
+// keyPress handles a key press: the open overlay or the text filter takes
+// it, then quit, help and refresh act in both views, and any other key goes
+// to the view shown.
 // ctrl+c always quits, whatever is open and whatever quit is bound to.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
@@ -575,11 +576,11 @@ func (m Model) View() tea.View {
 	case errors.Is(m.err, bd.ErrNotRunnable):
 		return fittedView(errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
-			m.err, sz.width), sz)
+			m.err, m.quitHint(), sz.width), sz)
 	case errors.Is(m.err, beads.ErrNoDatabase):
 		return fittedView(errorScreen("No beads database found from this directory.",
 			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
-			m.err, sz.width), sz)
+			m.err, m.quitHint(), sz.width), sz)
 	case m.err != nil:
 		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
@@ -753,12 +754,21 @@ func rowMarker(selected bool) (marker string, style lipgloss.Style) {
 	return "  ", lipgloss.NewStyle()
 }
 
+// quitHint says how to quit: with the first key quit is bound to, or with
+// ctrl-c, which always quits, when quit has no key.
+func (m Model) quitHint() string {
+	if keys := m.keys[actQuit]; len(keys) > 0 {
+		return keyLabel(keys[0]) + " quit"
+	}
+	return keyLabel("ctrl+c") + " quit"
+}
+
 // errorScreen lays out in width columns a screen shown instead of a listing
 // when lazybd cannot show anything: what went wrong, how to fix it, bd's
-// error and how to quit.
-func errorScreen(problem, fix string, err error, width int) []string {
+// error and quit, which says how to quit.
+func errorScreen(problem, fix string, err error, quit string, width int) []string {
 	lines := renderLines(headingStyle, wrap(problem, width))
-	for _, text := range []string{fix, err.Error(), "q quit"} {
+	for _, text := range []string{fix, err.Error(), quit} {
 		lines = append(append(lines, ""), wrap(text, width)...)
 	}
 	return lines
