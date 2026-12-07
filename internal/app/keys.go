@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // action is something a key does, named as the help screen groups it. Each
@@ -44,77 +46,17 @@ const (
 	actQuit    action = "quit"
 )
 
-// actionDef is one row of the action table: an action, the keys it is bound
-// to by default, and what the help screen says it does.
-type actionDef struct {
-	name action
-	keys []string
-	does string
-}
-
-// actionGroup is a headed group of actions on the help screen.
-type actionGroup struct {
-	heading string
-	actions []actionDef
-}
-
-// actionTable is every action lazybd has, in the order the help screen lists
-// them, with its default keys. Key handling and the help screen both read
-// it. A key is spelled as Bubble Tea names a key press; a doubled character,
-// as for top, is that character pressed twice in a row.
-//
-// Enter, Esc and Backspace inside overlays and the text filter, the digits of
-// the priority prompt and ctrl+c, which always quits, are not actions: no
-// binding can take them away.
-var actionTable = []actionGroup{
-	{heading: "Navigation", actions: []actionDef{
-		{actDown, []string{"j"}, "move the cursor down, or scroll the detail page down"},
-		{actUp, []string{"k"}, "move the cursor up, or scroll the detail page up"},
-		{actTop, []string{"gg"}, "move to the first row, or the top of the detail page"},
-		{actBottom, []string{"G"}, "move to the last row, or the bottom of the detail page"},
-		{actHalfPageDown, []string{"ctrl+d"}, "move down half a page"},
-		{actHalfPageUp, []string{"ctrl+u"}, "move up half a page"},
-		{actDrillIn, []string{"l"}, "drill into the row under the cursor"},
-		{actGoUp, []string{"h", "-"}, "go up one level"},
-		{actBack, []string{"-"}, "back from the detail page"},
-		{actOpenDetail, []string{"enter"}, "open the detail page of the row under the cursor"},
-		{actCloseOverlay, []string{"esc"}, "close what is open on top, or clear the text filter"},
-	}},
-	{heading: "Actions", actions: []actionDef{
-		{actAssignToMe, []string{"a"}, "assign to Me, or unassign when assigned to Me"},
-		{actPickAssignee, []string{"A"}, "pick an Assignee"},
-		{actSetStatus, []string{"t"}, "set the status"},
-		{actSetPriority, []string{"p"}, "set the priority"},
-		{actCloseOrReopen, []string{"d"}, "close, or reopen a Closed Issue"},
-		{actCopyID, []string{"y"}, "copy the id"},
-		{actCopyPrompt, []string{"Y"}, "copy /implement-spec and the id"},
-	}},
-	{heading: "Filters", actions: []actionDef{
-		{actFilterText, []string{"/"}, "filter by id and title; Enter keeps it, Esc clears it"},
-		{actFilterReady, []string{"R"}, "show only Ready Issues"},
-		{actFilterMine, []string{"m"}, "show only Issues assigned to Me"},
-		{actFilterStatus, []string{"f"}, "show only one status, or any status again"},
-		{actToggleClosed, []string{"c"}, "show or hide Closed Issues"},
-	}},
-	{heading: "General", actions: []actionDef{
-		{actRefresh, []string{"r"}, "refresh now"},
-		{actHelp, []string{"?"}, "show or close this help"},
-		{actQuit, []string{"q"}, "quit"},
-	}},
-}
-
 // keyMap is the keys each action is bound to.
 type keyMap map[action][]string
 
-// defaultKeys returns the keys the action table binds each action to.
-func defaultKeys() keyMap {
-	keys := keyMap{}
-	for _, group := range actionTable {
-		for _, a := range group.actions {
-			keys[a.name] = a.keys
-		}
+// newKeyMap returns the key map of keys, the keys the Config binds each
+// action to by name.
+func newKeyMap(keys map[string][]string) keyMap {
+	k := keyMap{}
+	for name, bound := range keys {
+		k[action(name)] = bound
 	}
-	return keys
+	return k
 }
 
 // press is a key press as the views handle it.
@@ -144,17 +86,19 @@ func (p press) is(a action) bool {
 func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
 	p = press{key: key, text: text}
 	completes, begins := false, false
-	for _, group := range actionTable {
-		for _, a := range group.actions {
-			for _, bound := range k[a.name] {
+	for _, group := range config.ActionGroups() {
+		for _, a := range group.Actions {
+			name := action(a.Name)
+			for _, bound := range k[name] {
+				single, isDoubled := doubledOf(bound)
 				switch {
 				case bound == key:
-					p.actions = append(p.actions, a.name)
-				case doubled(bound) && bound[:1] == key:
+					p.actions = append(p.actions, name)
+				case isDoubled && single == key:
 					begins = true
 					if pending == key {
 						completes = true
-						p.actions = append(p.actions, a.name)
+						p.actions = append(p.actions, name)
 					}
 				}
 			}
@@ -166,20 +110,26 @@ func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
 	return p, nextPending
 }
 
-// doubled reports whether key is one character pressed twice, such as gg.
-func doubled(key string) bool {
-	return len(key) == 2 && key[0] == key[1]
+// doubledOf returns the character a doubled key such as gg repeats, and
+// false when key is not one character pressed twice.
+func doubledOf(key string) (string, bool) {
+	r, size := utf8.DecodeRuneInString(key)
+	if size == 0 || key[size:] != string(r) {
+		return "", false
+	}
+	return string(r), true
 }
 
 // keyLabel returns key as the help screen spells it: ctrl+d as ctrl-d, a
 // named key such as enter capitalised, and a character or a doubled
 // character as it is.
 func keyLabel(key string) string {
-	switch {
-	case strings.Contains(key, "+") && len(key) > 1:
-		return strings.ReplaceAll(key, "+", "-")
-	case utf8.RuneCountInString(key) <= 1 || doubled(key):
+	if _, ok := doubledOf(key); ok || utf8.RuneCountInString(key) <= 1 {
 		return key
+	}
+	// The last character is the key itself even when it is a +.
+	if i := strings.LastIndex(key[:len(key)-1], "+"); i >= 0 {
+		return strings.ReplaceAll(key[:i], "+", "-") + "-" + key[i+1:]
 	}
 	r, size := utf8.DecodeRuneInString(key)
 	return string(unicode.ToUpper(r)) + key[size:]

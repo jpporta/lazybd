@@ -26,6 +26,7 @@ func Parse(text string) (Config, []Warning) {
 	for _, name := range p.inFileOrder(nil, doc) {
 		p.setting(name, doc[name])
 	}
+	p.resolveKeys()
 	slices.SortStableFunc(p.warnings, func(a, b Warning) int { return cmp.Compare(a.Line, b.Line) })
 	return p.config, p.warnings
 }
@@ -47,6 +48,8 @@ type parser struct {
 	lines    map[string]int
 	config   Config
 	warnings []Warning
+	// bound are the actions the [keys] table binds, in file order.
+	bound []boundKeys
 }
 
 // setting applies the top-level setting name, whose value is value.
@@ -55,6 +58,8 @@ func (p *parser) setting(name string, value any) {
 	switch name {
 	case "refresh_interval":
 		p.config.RefreshInterval = p.duration(path, value, p.config.RefreshInterval)
+	case "keys":
+		p.keysTable(value)
 	case "clipboard":
 		p.config.Clipboard = p.command(path, value, p.config.Clipboard)
 	case "startup":

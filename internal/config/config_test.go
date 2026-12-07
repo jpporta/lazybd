@@ -22,6 +22,29 @@ func TestTheDefaultFileParsesToTheDefaultConfigWithNoWarnings(t *testing.T) {
 	}
 }
 
+// Parsing alone cannot show an action is documented: an action the file
+// leaves out keeps its default keys too.
+func TestTheDefaultFileListsEveryActionWithItsDefaultKeys(t *testing.T) {
+	file := config.DefaultFile()
+	at := strings.Index(file, "\n[keys]\n")
+	if at < 0 {
+		t.Fatalf("the default file has no [keys] table:\n%s", file)
+	}
+	keys := file[at:]
+
+	for _, group := range config.ActionGroups() {
+		for _, a := range group.Actions {
+			quoted := make([]string, len(a.Keys))
+			for i, k := range a.Keys {
+				quoted[i] = `"` + k + `"`
+			}
+			if line := a.Name + " = [" + strings.Join(quoted, ", ") + "]"; !strings.Contains(keys, "\n"+line+"\n") {
+				t.Errorf("the [keys] table of the default file has no line %q:\n%s", line, keys)
+			}
+		}
+	}
+}
+
 // A colour with no default is shown commented out; uncommenting every such
 // line must give each part of the screen a colour, without a warning.
 func TestTheDefaultFileShowsEveryColour(t *testing.T) {
