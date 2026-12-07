@@ -20,7 +20,9 @@ type assigneePicker struct {
 	// id is the Issue being assigned.
 	id      string
 	entries []pickerEntry
-	query   string
+	// th is the theme the picker is drawn in.
+	th    theme
+	query string
 	// cursor is the index of the entry under the cursor among those
 	// matching query.
 	cursor int
@@ -61,7 +63,7 @@ func (m Model) openAssigneePicker() Model {
 	for _, name := range slices.Compact(names) {
 		entries = append(entries, pickerEntry{name: name, agent: m.catalogue.Has(name)})
 	}
-	m.overlay = assigneePicker{id: issue.ID, entries: entries, assign: func(name string) tea.Cmd {
+	m.overlay = assigneePicker{id: issue.ID, entries: entries, th: m.theme(), assign: func(name string) tea.Cmd {
 		return m.setAssignee(issue.ID, name)
 	}}
 	return m
@@ -131,37 +133,29 @@ func (assigneePicker) takesText() {}
 
 func (p assigneePicker) view(sz size) string {
 	lines := []string{
-		headingStyle.Render("Assign " + p.id + " to"),
+		p.th.heading.Render("Assign " + p.id + " to"),
 		"> " + p.query + textCursor,
 	}
 	matches := p.matches()
 	if len(matches) == 0 {
-		lines = append(lines, unassignedStyle.Render(fmt.Sprintf("Enter assigns %q", strings.TrimSpace(p.query))))
+		lines = append(lines, p.th.unassigned.Render(fmt.Sprintf("Enter assigns %q", strings.TrimSpace(p.query))))
 	}
 	from, to := scrolled(p.cursor, boxRows(sz, len(lines)), len(matches))
 	for i := from; i < to; i++ {
-		marker, style := rowMarker(i == p.cursor)
-		lines = append(lines, style.Render(marker)+matches[i].render(style))
+		marker, style := p.th.rowMarker(i == p.cursor)
+		lines = append(lines, style.Render(marker)+matches[i].render(p.th, style))
 	}
-	return boxed(sz, lines...)
+	return p.th.boxed(sz, lines...)
 }
 
-// render draws the entry in base: an Agent in agentStyle and marked as one,
-// and unassignedEntry set apart from a name.
-func (e pickerEntry) render(base lipgloss.Style) string {
+// render draws the entry in base and th: an Agent in the Agent style and
+// marked as one, and unassignedEntry set apart from a name.
+func (e pickerEntry) render(th theme, base lipgloss.Style) string {
 	switch {
 	case e.unassign:
-		return base.Inherit(unassignedStyle).Render(e.name)
+		return base.Inherit(th.unassigned).Render(e.name)
 	case e.agent:
-		return base.Inherit(agentStyle).Render(e.name) + base.Render("  ") + base.Inherit(agentTagStyle).Render("agent")
+		return base.Inherit(th.agent).Render(e.name) + base.Render("  ") + base.Inherit(th.secondary).Render("agent")
 	}
 	return base.Render(e.name)
 }
-
-var (
-	// agentStyle sets an Agent apart from a person, in Issue rows and in the
-	// picker, in a colour no status uses.
-	agentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("14")) // bright cyan
-	// agentTagStyle draws the tag marking an Agent in the picker.
-	agentTagStyle = lipgloss.NewStyle().Faint(true)
-)

@@ -22,13 +22,13 @@ func warningMessage(warnings []config.Warning) message {
 
 // warningLines returns the lines help lists at its top for warnings, each
 // wrapped to width columns, or none when there are no warnings.
-func warningLines(warnings []config.Warning, width int) []string {
+func (th theme) warningLines(warnings []config.Warning, width int) []string {
 	if len(warnings) == 0 {
 		return nil
 	}
-	lines := []string{"", headingStyle.Render("Config warnings")}
+	lines := []string{"", th.heading.Render("Config warnings")}
 	for _, w := range warnings {
-		lines = append(lines, renderLines(failureStyle, wrap(w.String(), width))...)
+		lines = append(lines, renderLines(th.failure, wrap(w.String(), width))...)
 	}
 	return lines
 }

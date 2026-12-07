@@ -64,6 +64,8 @@ func (p *parser) setting(name string, value any) {
 		p.config.Clipboard = p.command(path, value, p.config.Clipboard)
 	case "startup":
 		p.startup(path, value)
+	case "colors":
+		p.colors([]string{name}, value)
 	default:
 		kind := "setting"
 		if isTable(value) {
@@ -163,16 +165,16 @@ func (p *parser) warn(path, format string, args ...any) {
 	p.warnings = append(p.warnings, Warning{Line: p.lines[path], Message: fmt.Sprintf(format, args...)})
 }
 
-// inFileOrder returns the keys of table, the table at the key path prefix,
-// in the order of the lines they are first on, so that settings apply in
-// file order.
-func (p *parser) inFileOrder(prefix []string, table map[string]any) []string {
+// inFileOrder returns the keys of table, the table at path, in the order of
+// the lines they are first on, so that settings apply in file order.
+func (p *parser) inFileOrder(path []string, table map[string]any) []string {
 	names := make([]string, 0, len(table))
 	for name := range table {
 		names = append(names, name)
 	}
+	line := func(name string) int { return p.lines[joinPath(append(slices.Clip(path), name))] }
 	slices.SortFunc(names, func(a, b string) int {
-		lineA, lineB := p.lines[joinPath(append(slices.Clip(prefix), a))], p.lines[joinPath(append(slices.Clip(prefix), b))]
+		lineA, lineB := line(a), line(b)
 		return cmp.Or(cmp.Compare(lineA, lineB), cmp.Compare(a, b))
 	})
 	return names

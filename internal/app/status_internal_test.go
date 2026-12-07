@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // The seeded database holds Issues in only some of beads' built-in statuses,
@@ -30,9 +31,9 @@ func TestEveryBuiltInStatusHasADistinctSymbolAndColour(t *testing.T) {
 		t.Fatal("bd reported no built-in statuses")
 	}
 
-	symbols, colours := map[string]string{}, map[string]string{}
+	symbols, colours := map[string]string{}, map[config.Colour]string{}
 	for _, s := range statuses.BuiltIn {
-		colour, ok := statusColours[s.Name]
+		colour, ok := config.Default().Theme.Status[s.Name]
 		if !ok {
 			t.Errorf("built-in status %s has no colour", s.Name)
 		} else if other, ok := colours[colour]; ok {

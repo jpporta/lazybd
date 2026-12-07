@@ -2,15 +2,20 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
 // DefaultFile returns the default config file: every setting at its
-// built-in default, each explained by the comment above it. Redirected into
-// place, it is a working config file to start from.
+// built-in default, each explained by the comment above it. A setting with
+// no default, such as a colour lazybd does not set, is shown commented out
+// with an example value. Redirected into place, it is a working config file
+// to start from.
 func DefaultFile() string {
 	d := Default()
-	return fmt.Sprintf(`# lazybd's config file.
+	var b strings.Builder
+	fmt.Fprintf(&b, `# lazybd's config file.
 #
 # lazybd reads it from $XDG_CONFIG_HOME/lazybd/config.toml, or from
 # ~/.config/lazybd/config.toml when XDG_CONFIG_HOME is unset. Every setting is
@@ -36,7 +41,10 @@ show_closed = %t
 ready = %t
 # Show only the Issues assigned to Me.
 mine = %t
-%s`, d.RefreshInterval.String(), tomlStrings(d.Clipboard), d.Startup.ShowClosed, d.Startup.Ready, d.Startup.Mine, keysTable(d.Keys))
+`, d.RefreshInterval.String(), tomlStrings(d.Clipboard), d.Startup.ShowClosed, d.Startup.Ready, d.Startup.Mine)
+	b.WriteString(keysTable(d.Keys))
+	writeColors(&b, d.Theme)
+	return b.String()
 }
 
 // keysTable returns the default file's [keys] table, listing every action
@@ -97,4 +105,51 @@ func capitalise(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// exampleColour is the value a colour setting with no default is shown
+// with, commented out.
+const exampleColour = "6"
+
+// writeColors writes the [colors] and [colors.status] tables of the default
+// file for the theme t.
+func writeColors(b *strings.Builder, t Theme) {
+	b.WriteString(`
+# The colour of each part of the screen, as an ANSI colour number from "0" to
+# "255", or a hex colour such as "#ff5f87". The numbers 0 to 15 are your
+# terminal theme's own colours. A part with no colour keeps lazybd's usual look.
+[colors]
+`)
+	for _, r := range roles {
+		fmt.Fprintf(b, "# The colour of %s.\n", r.colours)
+		writeColour(b, r.name, *r.colour(&t))
+	}
+	b.WriteString("# The colours of the row under the cursor, which is in reverse video unless it\n")
+	b.WriteString("# has a colour.\n")
+	if t.Cursor.Set() {
+		fmt.Fprintf(b, "cursor = { foreground = %q, background = %q }\n", t.Cursor.Foreground, t.Cursor.Background)
+	} else {
+		b.WriteString(`# cursor = { foreground = "0", background = "6" }` + "\n")
+	}
+	b.WriteString(`
+# The colour of each status, by name. A custom status has no colour until it is
+# given one here, as "shipped" is in the example at the end.
+[colors.status]
+`)
+	for _, name := range slices.Sorted(maps.Keys(t.Status)) {
+		fmt.Fprintf(b, "# The colour of the status %s.\n", name)
+		writeColour(b, name, t.Status[name])
+	}
+	b.WriteString("# A custom status, coloured.\n")
+	writeColour(b, "shipped", "")
+}
+
+// writeColour writes the colour setting name, set to c, or commented out
+// with an example value when c is no colour.
+func writeColour(b *strings.Builder, name string, c Colour) {
+	if c == "" {
+		fmt.Fprintf(b, "# %s = %q\n", name, exampleColour)
+		return
+	}
+	fmt.Fprintf(b, "%s = %q\n", name, c)
 }

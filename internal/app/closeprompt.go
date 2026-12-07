@@ -15,6 +15,8 @@ import (
 type closePrompt struct {
 	id     string
 	reason string
+	// th is the theme the prompt is drawn in.
+	th theme
 	// close returns the write closing the Issue for reason.
 	close func(reason string) tea.Cmd
 }
@@ -39,7 +41,7 @@ func (c closePrompt) view(sz size) string {
 	if inner, width := innerWidth(sz), ansi.StringWidth(reason); width > inner {
 		reason = "…" + ansi.TruncateLeft(reason, width-inner+1, "")
 	}
-	return boxed(sz, headingStyle.Render("Close "+c.id), reason, "Enter closes · Esc cancels")
+	return c.th.boxed(sz, c.th.heading.Render("Close "+c.id), reason, "Enter closes · Esc cancels")
 }
 
 // closeOrReopen opens the close prompt on the Issue under the cursor, or
@@ -56,7 +58,7 @@ func (m Model) closeOrReopen() (Model, tea.Cmd) {
 			return m.gateway.Reopen(ctx, id)
 		})
 	}
-	m.overlay = closePrompt{id: id, close: func(reason string) tea.Cmd {
+	m.overlay = closePrompt{id: id, th: m.theme(), close: func(reason string) tea.Cmd {
 		return m.write(id+" closed", func(ctx context.Context) error {
 			return m.gateway.Close(ctx, id, reason)
 		})

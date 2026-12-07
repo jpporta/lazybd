@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -41,6 +42,34 @@ func TestTheDefaultFileListsEveryActionWithItsDefaultKeys(t *testing.T) {
 				t.Errorf("the [keys] table of the default file has no line %q:\n%s", line, keys)
 			}
 		}
+	}
+}
+
+// A colour with no default is shown commented out; uncommenting every such
+// line must give each part of the screen a colour, without a warning.
+func TestTheDefaultFileShowsEveryColour(t *testing.T) {
+	setting := regexp.MustCompile(`^# (\S+ = .*)$`)
+	var lines []string
+	for l := range strings.Lines(config.DefaultFile()) {
+		lines = append(lines, setting.ReplaceAllString(strings.TrimSuffix(l, "\n"), "$1"))
+	}
+
+	got, warnings := config.Parse(strings.Join(lines, "\n"))
+
+	if len(warnings) != 0 {
+		t.Errorf("the default file with its examples uncommented has warnings: %v", warnings)
+	}
+	theme := reflect.ValueOf(got.Theme)
+	for i := range theme.NumField() {
+		if theme.Field(i).IsZero() {
+			t.Errorf("the default file shows no colour for %s", theme.Type().Field(i).Name)
+		}
+	}
+	if got.Theme.Cursor.Foreground == "" || got.Theme.Cursor.Background == "" {
+		t.Errorf("the default file shows the cursor colours as %+v, want both", got.Theme.Cursor)
+	}
+	if got.Theme.Status["shipped"] == "" {
+		t.Errorf("the default file shows no custom status colour: %v", got.Theme.Status)
 	}
 }
 
