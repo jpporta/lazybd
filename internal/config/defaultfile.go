@@ -47,13 +47,16 @@ func keysTable(keys map[string][]string) string {
 # The keys each action is bound to. An action listed here has exactly the keys
 # listed, any number of them; an action left out keeps its default keys. A key
 # listed here is taken from any action left out that has it by default. Two
-# listed actions given the same key both keep their default keys instead,
-# unless they share a key by default, as go_up and back share "-".
+# listed actions given the same key both keep their default keys instead. The
+# one exception is a key two actions both have by default, as go_up and back
+# have "-": they act in different views, so both keep it.
 #
 # A key is a character, such as "j", "G" or "?", or a named key, after any of
 # the modifiers ctrl, alt, shift, meta, hyper and super, each followed by +,
-# as in "ctrl+a" or "alt+j". top also accepts one character pressed twice in a
-# row, such as "gg". The named keys are:
+# as in "ctrl+a" or "alt+j". A character is written as it is typed: "M", not
+# "shift+m". After a modifier, an upper-case letter is its lower-case letter
+# with shift, as in "alt+shift+g". top also accepts one character pressed
+# twice in a row, such as "gg". The named keys are:
 %s#
 # Whatever is bound here, Enter and Esc keep working in menus, pickers and the
 # text filter, and ctrl+c always quits.

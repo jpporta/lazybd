@@ -33,6 +33,11 @@ var modifiers = []string{"ctrl", "alt", "shift", "meta", "hyper", "super"}
 // modifiers in Bubble Tea's order, and false when s is not a key. A key is
 // one character other than a space, or a named key, after any modifiers
 // joined to it with +, as ctrl+a, alt+j, enter or ?.
+//
+// Bubble Tea never reports some spellings, so they are not keys either: a
+// character after shift alone, which it reports as the character typed, M
+// rather than shift+m; and an upper-case letter after a modifier, which it reports
+// as the lower-case letter with shift, alt+shift+g rather than alt+G.
 func parseKey(s string) (string, bool) {
 	base, prefix := s, ""
 	switch {
@@ -53,6 +58,12 @@ func parseKey(s string) (string, bool) {
 	held := strings.Split(prefix, "+")
 	for _, m := range held {
 		if !slices.Contains(modifiers, m) {
+			return "", false
+		}
+	}
+	if !slices.Contains(namedKeys, base) {
+		shiftOnly := !slices.ContainsFunc(held, func(m string) bool { return m != "shift" })
+		if r, _ := utf8.DecodeRuneInString(base); shiftOnly || unicode.ToLower(r) != r {
 			return "", false
 		}
 	}
@@ -96,20 +107,6 @@ func conflict(a, b string) bool {
 	}
 	single, ok := doubledOf(b)
 	return ok && single == a
-}
-
-// shareDefaults reports whether actions a and b share a key by default, as
-// go_up and back share -: they act in different views, so they may also
-// share keys the file binds them to.
-func shareDefaults(defaults map[string][]string, a, b string) bool {
-	for _, ka := range defaults[a] {
-		for _, kb := range defaults[b] {
-			if conflict(ka, kb) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // boundKeys is an action the [keys] table binds: its name, the keys it lists
@@ -180,37 +177,38 @@ func (p *parser) keyList(path, name string, value any) ([]string, bool) {
 // table binds. An action the table binds has exactly the keys it lists. A
 // key it lists is taken from any action it leaves out that holds that key
 // by default. Two actions the table binds to the same key are a Warning, and
-// both keep their default keys. Actions that share a key by default, such as
-// go_up and back, may share keys.
+// both keep their default keys.
+//
+// The one exception is a key two actions both hold by default, as go_up and
+// back hold -: they act in different views, and the default file, which
+// lists every action with its default keys, must parse without a Warning.
+// Such a key is neither a clash nor taken from the other action.
 func (p *parser) resolveKeys() {
 	defaults := defaultKeys()
 	reverted := map[string]bool{}
 	for j, b := range p.bound {
 		for _, a := range p.bound[:j] {
-			if shareDefaults(defaults, a.name, b.name) {
-				continue
-			}
-			if key, ok := sharedKey(a.keys, b.keys); ok {
+			if key, ok := clashingKey(defaults, a, b); ok {
 				p.warn(b.path, "actions %q and %q both use key %q, so both keep their default keys", a.name, b.name, key)
 				reverted[a.name], reverted[b.name] = true, true
 			}
 		}
 	}
-	bound := map[string][]string{}
+	bound := []boundKeys{}
 	for _, b := range p.bound {
 		if !reverted[b.name] {
-			bound[b.name] = b.keys
+			bound = append(bound, b)
 		}
 	}
 	keys := map[string][]string{}
 	for name, def := range defaults {
-		if own, ok := bound[name]; ok {
-			keys[name] = own
+		if i := slices.IndexFunc(bound, func(b boundKeys) bool { return b.name == name }); i >= 0 {
+			keys[name] = bound[i].keys
 			continue
 		}
 		keys[name] = slices.DeleteFunc(slices.Clone(def), func(key string) bool {
-			for other, own := range bound {
-				if !shareDefaults(defaults, name, other) && slices.ContainsFunc(own, func(k string) bool { return conflict(k, key) }) {
+			for _, b := range bound {
+				if _, ok := clashingKey(defaults, b, boundKeys{name: name, keys: []string{key}}); ok {
 					return true
 				}
 			}
@@ -220,11 +218,14 @@ func (p *parser) resolveKeys() {
 	p.config.Keys = keys
 }
 
-// sharedKey returns a key of b that conflicts with a key of a, and false
-// when there is none.
-func sharedKey(a, b []string) (string, bool) {
-	for _, kb := range b {
-		if slices.ContainsFunc(a, func(ka string) bool { return conflict(ka, kb) }) {
+// clashingKey returns a key of b that conflicts with a key of a, and false
+// when there is none. A key both actions hold by default does not clash.
+func clashingKey(defaults map[string][]string, a, b boundKeys) (string, bool) {
+	for _, kb := range b.keys {
+		if slices.Contains(defaults[a.name], kb) && slices.Contains(defaults[b.name], kb) {
+			continue
+		}
+		if slices.ContainsFunc(a.keys, func(ka string) bool { return conflict(ka, kb) }) {
 			return kb, true
 		}
 	}

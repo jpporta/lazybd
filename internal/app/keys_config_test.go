@@ -151,6 +151,24 @@ func TestTwoConfiguredActionsClaimingOneKeyBothKeepTheirDefaults(t *testing.T) {
 	}
 }
 
+// go_up and back share - by default, but a key the file gives both is a
+// clash like any other.
+func TestActionsSharingADefaultKeyClashOnAConfiguredKey(t *testing.T) {
+	t.Parallel()
+	config := "[keys]\ngo_up = [\"b\"]\nback = [\"b\"]\n"
+	s := launchWithConfig(t, bdtest.SeededReplay(t), config)
+	s.resize(200, 50)
+
+	want := `config.toml:3: actions "go_up" and "back" both use key "b", so both keep their default keys`
+	if s.line(want) == "" {
+		t.Errorf("with the config\n%s\nthe screen does not say %q:\n%s", config, want, s.screen())
+	}
+	s.press("?")
+	if line := s.line("go up one level"); !strings.Contains(line, "h") || strings.Contains(line, "b") {
+		t.Errorf("help lists go_up as %q, want its default keys h and -:\n%s", line, s.screen())
+	}
+}
+
 func TestAMistakeInTheKeysTableIsShownAndThatEntryIgnored(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -171,6 +189,26 @@ func TestAMistakeInTheKeysTableIsShownAndThatEntryIgnored(t *testing.T) {
 			name:   "a string that is not a key",
 			config: "[keys]\ndown = [\"n\", \"ctrl+\"]\n",
 			says:   `config.toml:2: keys.down: "ctrl+" is not a key`,
+			keys:   "j", selected: "(no epic)",
+		},
+		{
+			// Bubble Tea reports Shift+M as the character it types, M.
+			name:   "shift with a character",
+			config: "[keys]\ndown = [\"shift+n\"]\n",
+			says:   `config.toml:2: keys.down: "shift+n" is not a key`,
+			keys:   "j", selected: "(no epic)",
+		},
+		{
+			// Bubble Tea reports Alt+Shift+G as alt+shift+g.
+			name:   "a modifier with an upper-case letter",
+			config: "[keys]\ndown = [\"alt+N\"]\n",
+			says:   `config.toml:2: keys.down: "alt+N" is not a key`,
+			keys:   "j", selected: "(no epic)",
+		},
+		{
+			name:   "ctrl with an upper-case letter",
+			config: "[keys]\ndown = [\"ctrl+N\"]\n",
+			says:   `config.toml:2: keys.down: "ctrl+N" is not a key`,
 			keys:   "j", selected: "(no epic)",
 		},
 		{
@@ -225,6 +263,9 @@ func TestModifiedAndNamedKeysCanBeBound(t *testing.T) {
 		{name: "ctrl", bind: "ctrl+a", key: ctrl('a')},
 		{name: "alt", bind: "alt+j", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt}},
 		{name: "modifiers in any order", bind: "alt+ctrl+j", key: tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl | tea.ModAlt}},
+		{name: "ctrl and shift", bind: "ctrl+shift+a", key: tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl | tea.ModShift}},
+		{name: "alt and shift", bind: "alt+shift+g", key: tea.KeyPressMsg{Code: 'g', Mod: tea.ModAlt | tea.ModShift}},
+		{name: "shift with a named key", bind: "shift+tab", key: tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}},
 		{name: "tab", bind: "tab", key: tea.KeyPressMsg{Code: tea.KeyTab}},
 		{name: "space", bind: "space", key: tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}},
 		{name: "an arrow", bind: "down", key: tea.KeyPressMsg{Code: tea.KeyDown}},
