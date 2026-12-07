@@ -26,7 +26,8 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
-	// clipboard is where y and Y copy to.
+	// clipboard is how y and Y copy: it runs the configured clipboard
+	// command.
 	clipboard Clipboard
 	// clock reads the time and runs the refresh timer.
 	clock Clock
@@ -101,8 +102,9 @@ type position struct {
 }
 
 // New returns the application reading beads through runner, the time and
-// the refresh timer through clock, and its Config through source, copying to
-// clipboard. ctx bounds every bd call the application makes. The agent
+// the refresh timer through clock, and its Config through source, copying
+// through clipboard, which runs the configured clipboard command. ctx bounds
+// every bd call and clipboard command the application runs. The agent
 // catalogue is read from agentDirs, the user-level and repository-level
 // agent definition directories.
 func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock, source config.Source, agentDirs ...string) Model {
@@ -112,6 +114,9 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
 		config: cfg, warnings: warnings, keys: newKeyMap(cfg.Keys), agentDirs: agentDirs,
 		loading: true, requestedAt: clock.Now(),
+		// The startup filters apply at launch only; their keys toggle them
+		// from then on.
+		filter: tree.Filter{ShowClosed: cfg.Startup.ShowClosed, Ready: cfg.Startup.Ready, Mine: cfg.Startup.Mine},
 	}
 	return m.say(warningMessage(warnings))
 }

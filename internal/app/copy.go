@@ -1,14 +1,29 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// Clipboard puts text on the system clipboard.
-type Clipboard func(text string) error
+// Clipboard puts text on the system clipboard by running command, the
+// configured clipboard command: the program, then its arguments. ctx bounds
+// the command.
+type Clipboard func(ctx context.Context, command []string, text string) error
+
+// RunClipboard is the Clipboard that runs command with text on its standard
+// input. Its error names the program and carries what it printed.
+func RunClipboard(ctx context.Context, command []string, text string) error {
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd.Stdin = strings.NewReader(text)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w %s", command[0], err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
 
 // promptTemplate is the prompt Y copies, with {id} standing for the Issue's
 // id.
@@ -39,8 +54,9 @@ func (m Model) copyKey(p press, id string) (tea.Cmd, bool) {
 	default:
 		return nil, false
 	}
+	command := m.config.Clipboard
 	return func() tea.Msg {
-		return copied{text: text, id: id, err: m.clipboard(text)}
+		return copied{text: text, id: id, err: m.clipboard(m.ctx, command, text)}
 	}, true
 }
 

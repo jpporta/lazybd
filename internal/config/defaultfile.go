@@ -21,7 +21,22 @@ func DefaultFile() string {
 # How often lazybd reloads the Issues from bd on its own, as a duration such as
 # "500ms", "3s" or "1m". It must be longer than zero.
 refresh_interval = %q
-%s`, d.RefreshInterval.String(), keysTable(d.Keys))
+
+# The command every copy runs, with the copied text on its standard input: the
+# program, then its arguments, such as ["wl-copy"] on Wayland or
+# ["xclip", "-selection", "clipboard"] on X11.
+clipboard = %s
+
+# The filters lazybd launches with. They apply only at launch: their keys still
+# toggle them afterwards.
+[startup]
+# Show Closed Issues too.
+show_closed = %t
+# Show only Ready Issues.
+ready = %t
+# Show only the Issues assigned to Me.
+mine = %t
+%s`, d.RefreshInterval.String(), tomlStrings(d.Clipboard), d.Startup.ShowClosed, d.Startup.Ready, d.Startup.Mine, keysTable(d.Keys))
 }
 
 // keysTable returns the default file's [keys] table, listing every action
