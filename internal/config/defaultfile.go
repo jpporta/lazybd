@@ -43,6 +43,7 @@ ready = %t
 mine = %t
 `, d.RefreshInterval.String(), tomlStrings(d.Clipboard), d.Startup.ShowClosed, d.Startup.Ready, d.Startup.Mine)
 	b.WriteString(keysTable(d.Keys))
+	writeCopyActions(&b, d.Copy)
 	writeColors(&b, d.Theme)
 	return b.String()
 }
@@ -57,7 +58,8 @@ func keysTable(keys map[string][]string) string {
 # listed here is taken from any action left out that has it by default. Two
 # listed actions given the same key both keep their default keys instead. The
 # one exception is a key two actions both have by default, as go_up and back
-# have "-": they act in different views, so both keep it.
+# have "-": they act in different views, so both keep it. The keys of the copy
+# actions, after this table, count as listed here when an entry gives them.
 #
 # A key is a character, such as "j", "G" or "?", or a named key, after any of
 # the modifiers ctrl, alt, shift, meta, hyper and super, each followed by +,
@@ -81,6 +83,33 @@ func keysTable(keys map[string][]string) string {
 		}
 	}
 	return b.String()
+}
+
+// writeCopyActions writes the [[copy]] entries of the default file for the
+// copy actions copies.
+func writeCopyActions(b *strings.Builder, copies []CopyAction) {
+	b.WriteString(`
+# The copy actions. Each copies a text about the Issue under the cursor, or the
+# Issue whose detail page is open, built from its template: any text, newlines
+# included, in which each placeholder below, written between braces, is
+# replaced by the Issue's own value. A placeholder can appear any number of
+# times. One whose value the Issue lacks is replaced by nothing.
+#
+`)
+	for _, p := range placeholders {
+		b.WriteString(strings.Replace(commentLines("{"+p.name+"} "+p.means), "# ", "#   ", 1))
+	}
+	b.WriteString(`#
+# An entry named for one of the copy actions below changes what it gives of
+# that action, and an entry giving it no keys, as in keys = [], removes it. An
+# entry with any other name adds a copy action, which needs keys and a
+# template.
+`)
+	for _, c := range copies {
+		fmt.Fprintf(b, "\n# A copy action.\n[[copy]]\n# The copy action's name.\nname = %q\n", c.Name)
+		fmt.Fprintf(b, "# The keys it is bound to, written as in the [keys] table.\nkeys = %s\n", tomlStrings(c.Keys))
+		fmt.Fprintf(b, "# The text it copies.\ntemplate = %q\n", c.Template)
+	}
 }
 
 // commentLines returns text as comment lines of at most 79 columns, each
