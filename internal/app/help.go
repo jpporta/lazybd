@@ -16,14 +16,16 @@ type helpOverlay struct {
 	bindings []string
 	// warnings are the mistakes in the config file, listed above them.
 	warnings []config.Warning
+	// th is the theme help is drawn in.
+	th theme
 	// offset is the index in lines of the first line shown.
 	offset int
 }
 
-// newHelp returns the help overlay listing warnings, the mistakes in the
-// config file, and the keys bound in keys.
-func newHelp(keys keyMap, warnings []config.Warning) helpOverlay {
-	return helpOverlay{bindings: helpLines(keys), warnings: warnings}
+// newHelp returns the help overlay, drawn in th, listing warnings, the
+// mistakes in the config file, and the keys bound in keys.
+func newHelp(keys keyMap, warnings []config.Warning, th theme) helpOverlay {
+	return helpOverlay{bindings: helpLines(keys, th), warnings: warnings, th: th}
 }
 
 func (h helpOverlay) update(p press, sz size) (overlay, tea.Cmd) {
@@ -45,13 +47,13 @@ func (h helpOverlay) view(sz size) string {
 	}
 	offset := clampHelpOffset(h.offset, rows, len(lines))
 	shown := lines[offset:min(offset+rows, len(lines))]
-	return boxed(sz, append([]string{headingStyle.Render(title)}, shown...)...)
+	return h.th.boxed(sz, append([]string{h.th.heading.Render(title)}, shown...)...)
 }
 
 // lines returns the lines the help box lists below its title in a terminal
 // of size sz: the config file's warnings, then the key bindings.
 func (h helpOverlay) lines(sz size) []string {
-	return append(warningLines(h.warnings, innerWidth(sz)), h.bindings...)
+	return append(h.th.warningLines(h.warnings, innerWidth(sz)), h.bindings...)
 }
 
 // helpRows returns how many lines the help box shows in a terminal of size
@@ -75,7 +77,7 @@ type helpLine struct {
 // group of the action table under its heading, a line for every key bound
 // in keys, then how to close help. A key bound to several actions of one
 // group, such as - for go up and back, has one line saying what each does.
-func helpLines(keys keyMap) []string {
+func helpLines(keys keyMap, th theme) []string {
 	groups := make([][]helpLine, len(actionTable))
 	width := 0
 	for i, group := range actionTable {
@@ -93,7 +95,7 @@ func helpLines(keys keyMap) []string {
 	}
 	var lines []string
 	for i, group := range actionTable {
-		lines = append(lines, "", headingStyle.Render(group.heading))
+		lines = append(lines, "", th.heading.Render(group.heading))
 		for _, l := range groups[i] {
 			lines = append(lines, fmt.Sprintf("  %-*s  %s", width, l.key, l.does))
 		}

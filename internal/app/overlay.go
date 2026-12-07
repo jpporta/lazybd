@@ -39,25 +39,25 @@ func (m Model) updateOverlay(p press) (Model, tea.Cmd) {
 
 // boxed draws lines in the box every overlay is drawn in, as wide as a
 // terminal of size sz allows, each line cut to the box's inner width.
-func boxed(sz size, lines ...string) string {
+func (th theme) boxed(sz size, lines ...string) string {
 	inner := innerWidth(sz)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, inner, "…")
 	}
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+	return th.box.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
 }
 
 // innerWidth returns the columns inside an overlay's box, within its border
 // and padding, in a terminal of size sz. It is at least one.
 func innerWidth(sz size) int {
-	return max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
+	return max(sz.width-boxFrame().GetHorizontalFrameSize(), 1)
 }
 
 // boxRows returns how many rows an overlay's box has for its scrolled rows
 // in a terminal of size sz, below its border and the heading lines above
 // them. It is at least one.
 func boxRows(sz size, heading int) int {
-	return max(sz.height-boxStyle.GetVerticalFrameSize()-heading, 1)
+	return max(sz.height-boxFrame().GetVerticalFrameSize()-heading, 1)
 }
 
 // scrolled returns the indexes [from, to) of the n rows shown in a window of

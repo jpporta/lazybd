@@ -20,6 +20,8 @@ type Config struct {
 	Clipboard []string
 	// Startup is the filters lazybd launches with.
 	Startup Startup
+	// Theme is the colour of each part of the screen.
+	Theme Theme
 }
 
 // Startup is the filters lazybd launches with. Their keys still toggle them
@@ -36,7 +38,7 @@ type Startup struct {
 // Default returns the built-in Config: what lazybd uses with no config
 // file, and for each setting a file leaves out or gets wrong.
 func Default() Config {
-	return Config{RefreshInterval: 3 * time.Second, Clipboard: []string{"pbcopy"}}
+	return Config{RefreshInterval: 3 * time.Second, Clipboard: []string{"pbcopy"}, Theme: defaultTheme()}
 }
 
 // Source reads the config file. It returns the file's text, found false when

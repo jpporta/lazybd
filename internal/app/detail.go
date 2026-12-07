@@ -115,7 +115,7 @@ func (m Model) layoutDetail() Model {
 	case d.err != nil:
 		blocks = [][]string{wrap(fmt.Sprintf("Could not load %s: %v", d.id, d.err), width)}
 	default:
-		blocks = detailBlocks(d.issue, width, m.markdown)
+		blocks = m.theme().detailBlocks(d.issue, width, m.markdown)
 	}
 	d.lines, d.starts = nil, nil
 	for _, b := range blocks {
@@ -156,16 +156,16 @@ func (m Model) detailView() []string {
 // detailBlocks lays out d in width columns as blocks, rendering markdown
 // with md: title, then id, status and Assignee, then each section that has
 // content.
-func detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
+func (th theme) detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
 	plain := lipgloss.NewStyle()
 	blocks := [][]string{
-		renderLines(headingStyle, wrap(d.Title, width)),
-		sideBySide(width, d.ID, statusStyle(d.Status, plain).Render(d.Status), assigneeText(d.Assignee, agents.Catalogue{}, plain)),
+		renderLines(th.heading, wrap(d.Title, width)),
+		sideBySide(width, d.ID, th.status(d.Status, plain).Render(d.Status), th.assigneeText(d.Assignee, agents.Catalogue{}, plain)),
 	}
 
 	section := func(heading string, body [][]string) {
 		if len(body) > 0 {
-			blocks = append(blocks, []string{"", headingStyle.Render(heading)})
+			blocks = append(blocks, []string{"", th.heading.Render(heading)})
 			blocks = append(blocks, body...)
 		}
 	}
@@ -180,7 +180,7 @@ func detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
 			comments = append(comments, []string{""})
 		}
 		comments = append(comments,
-			[]string{faintStyle.Render(c.Author + "  " + formatTime(c.CreatedAt))},
+			[]string{th.secondary.Render(c.Author + "  " + formatTime(c.CreatedAt))},
 			md.lines(c.Text))
 	}
 	section("Comments", comments)
@@ -189,18 +189,18 @@ func detailBlocks(d beads.Detail, width int, md markdownRenderer) [][]string {
 	}
 
 	details := [][]string{
-		field("Priority", fmt.Sprintf("P%d", d.Priority), width),
-		field("Type", d.Type, width),
+		th.field("Priority", fmt.Sprintf("P%d", d.Priority), width),
+		th.field("Type", d.Type, width),
 	}
 	if len(d.Labels) > 0 {
-		details = append(details, field("Labels", strings.Join(d.Labels, ", "), width))
+		details = append(details, th.field("Labels", strings.Join(d.Labels, ", "), width))
 	}
 	if d.ExternalRef != "" {
-		details = append(details, field("External ref", d.ExternalRef, width))
+		details = append(details, th.field("External ref", d.ExternalRef, width))
 	}
 	details = append(details,
-		field("Created", formatTime(d.CreatedAt), width),
-		field("Updated", formatTime(d.UpdatedAt), width),
+		th.field("Created", formatTime(d.CreatedAt), width),
+		th.field("Updated", formatTime(d.UpdatedAt), width),
 	)
 	section("Details", details)
 	return blocks
@@ -232,12 +232,12 @@ const fieldNameWidth = 14
 // field renders one entry of the Details section in width columns: its name
 // with the value beside it when they fit on one line, and otherwise the name
 // above the value wrapped to the width.
-func field(name, value string, width int) []string {
+func (th theme) field(name, value string, width int) []string {
 	label := fmt.Sprintf("%-*s", fieldNameWidth, name)
 	if ansi.StringWidth(label+value) <= width {
-		return []string{faintStyle.Render(label) + value}
+		return []string{th.secondary.Render(label) + value}
 	}
-	return append([]string{faintStyle.Render(name)}, wrap(value, width)...)
+	return append([]string{th.secondary.Render(name)}, wrap(value, width)...)
 }
 
 // formatTime renders t to the minute in the time zone bd reported it in.
@@ -324,5 +324,3 @@ func (r markdownRenderer) lines(source string) []string {
 	}
 	return lines
 }
-
-var faintStyle = lipgloss.NewStyle().Faint(true)
