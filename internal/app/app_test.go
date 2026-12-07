@@ -42,9 +42,14 @@ type session struct {
 	clock time.Time
 	// copied is every text the application put on the clipboard, in order.
 	// A copy is observed here, as quitting is, because it leaves no trace
-	// in bd. clipboardErr, when set, makes every copy fail with it.
-	copied       []string
-	clipboardErr error
+	// in bd. clipboardCommands is the clipboard command each copy ran, in
+	// the same order. clipboardErr, when set, makes every copy fail with it.
+	copied            []string
+	clipboardCommands [][]string
+	clipboardErr      error
+	// clipboard, when set, replaces the session's clipboard writer, for a
+	// test that runs a real clipboard command.
+	clipboard app.Clipboard
 	// config is the config file's text the application reads, or nil when
 	// there is no config file; configErr, when set, makes reading it fail.
 	config    *string
@@ -89,7 +94,11 @@ func startWith(t *testing.T, runner bd.Runner, setup func(*session), agentDirs .
 	t.Helper()
 	s := &session{t: t, clock: launchedAt}
 	setup(s)
-	s.model = app.New(context.Background(), runner, s.copy, testClock{s}, s.readConfig, agentDirs...)
+	clipboard := s.clipboard
+	if clipboard == nil {
+		clipboard = s.copy
+	}
+	s.model = app.New(context.Background(), runner, clipboard, testClock{s}, s.readConfig, agentDirs...)
 	return s, s.model.Init()
 }
 
@@ -111,12 +120,14 @@ type testClock struct{ s *session }
 func (c testClock) Now() time.Time              { return c.s.clock }
 func (c testClock) After(time.Duration) tea.Cmd { return nil }
 
-// copy is the clipboard the application writes to.
-func (s *session) copy(text string) error {
+// copy is the clipboard writer the application copies through. It records
+// the clipboard command and the text rather than running the command.
+func (s *session) copy(_ context.Context, command []string, text string) error {
 	if s.clipboardErr != nil {
 		return s.clipboardErr
 	}
 	s.copied = append(s.copied, text)
+	s.clipboardCommands = append(s.clipboardCommands, command)
 	return nil
 }
 
