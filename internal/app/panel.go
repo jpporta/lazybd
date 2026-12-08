@@ -233,7 +233,7 @@ const loadingDetail = "loading…"
 func (m Model) panelBox(box size) []string {
 	listingWidth, detailWidth := m.panelWidths(box.width)
 	listing := m.listingBox(size{width: listingWidth, height: box.height})
-	detail := m.detailColumn(size{width: detailWidth, height: box.height})
+	detail := m.detailColumn(size{width: detailWidth, height: box.height}, m.config.DetailPosition)
 	border := m.theme().border.Render("│")
 	lines := make([]string, box.height)
 	for i := range lines {
@@ -249,8 +249,9 @@ func (m Model) panelBox(box size) []string {
 // detailColumn renders into box the detail column: the detail of the Issue
 // under the cursor, a loading line while it loads, or nothing when the row
 // under the cursor is no Issue. Each line fills the box's width, its text
-// set off from the border by the gutter.
-func (m Model) detailColumn(box size) []string {
+// set off by the gutter from the border, which is on the far side from on,
+// the side of the screen the column is on.
+func (m Model) detailColumn(box size, on config.Side) []string {
 	text := size{width: max(box.width-gutter, 0), height: box.height}
 	var lines []string
 	switch d := m.panel.detail; {
@@ -263,7 +264,11 @@ func (m Model) detailColumn(box size) []string {
 	}
 	space := strings.Repeat(" ", box.width-text.width)
 	for i, l := range lines {
-		lines[i] = space + padded(l, text.width)
+		if on == config.Left {
+			lines[i] = padded(l, text.width) + space
+		} else {
+			lines[i] = space + padded(l, text.width)
+		}
 	}
 	return lines
 }

@@ -624,3 +624,43 @@ func TestOnTheDetailPageJAndKStillScrollInThePanelLayout(t *testing.T) {
 		t.Errorf("after k the detail page starts with %q, want its second line %q:\n%s", got[0], top[1], s.screen())
 	}
 }
+
+func TestTheGutterIsOnTheBorderSideOfTheDetailColumn(t *testing.T) {
+	t.Parallel()
+	for _, position := range []string{"left", "right"} {
+		t.Run(position, func(t *testing.T) {
+			t.Parallel()
+			s := launchWithConfig(t, bdtest.SeededReplay(t), panelConfig+"detail_position = \""+position+"\"\n")
+			s.resize(100, 20)
+			border := s.borderColumn()
+			if border < 0 {
+				t.Fatalf("the screen shows no column border:\n%s", s.screen())
+			}
+			// The gutter is the detail column's column beside the border, so
+			// that its text starts one column off the border, and at the
+			// screen's edge on the other side.
+			gutter, start := border+1, 1
+			if position == "left" {
+				gutter, start = border-1, 0
+			}
+			title := -1
+			for _, l := range s.body() {
+				rs := []rune(l)
+				if rs[gutter] != ' ' {
+					t.Errorf("the column beside the border holds %q, want the blank gutter:\n%s", rs[gutter], s.screen())
+					break
+				}
+				detail := string(rs[border+1:])
+				if position == "left" {
+					detail = string(rs[:border])
+				}
+				if i := strings.Index(detail, "Checkout redesign"); i >= 0 && title < 0 {
+					title = i
+				}
+			}
+			if title != start {
+				t.Errorf("the detail's title starts %d columns into the detail column, want %d:\n%s", title, start, s.screen())
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/jpporta/lazybd/internal/config"
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
@@ -27,7 +28,7 @@ func (m Model) millerBox(box size) []string {
 	parentWidth, listingWidth, detailWidth := m.millerWidths(box.width)
 	parent := m.parentBox(size{width: parentWidth, height: box.height})
 	listing := m.listingBox(size{width: listingWidth, height: box.height})
-	detail := m.detailColumn(size{width: detailWidth, height: box.height})
+	detail := m.detailColumn(size{width: detailWidth, height: box.height}, config.Right)
 	border := m.theme().border.Render("│")
 	lines := make([]string, box.height)
 	for i := range lines {
