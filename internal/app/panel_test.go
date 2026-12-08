@@ -664,3 +664,65 @@ func TestTheGutterIsOnTheBorderSideOfTheDetailColumn(t *testing.T) {
 		})
 	}
 }
+
+// halfPageDetailKeys binds the detail column's half-page actions to ctrl+d
+// and ctrl+u, as a user who wants those keys to scroll the detail would.
+const halfPageDetailKeys = "[keys]\ndetail_half_page_down = [\"ctrl+d\"]\ndetail_half_page_up = [\"ctrl+u\"]\n"
+
+func TestDetailHalfPageDownAndUpScrollTheDetailColumnHalfAPage(t *testing.T) {
+	t.Parallel()
+	s := atLongDetail(t, halfPageDetailKeys)
+	top := s.detailLines()
+	half := len(top) / 2
+	listing, _ := s.columns("right")
+
+	s.pressKey(ctrl('d'))
+
+	if got := s.detailLines(); got[0] != top[half] {
+		t.Errorf("after ctrl+d the detail column starts with %q, want line %d %q:\n%s", got[0], half, top[half], s.screen())
+	}
+	if got, _ := s.columns("right"); got != listing {
+		t.Errorf("after ctrl+d the listing column is\n%s\nwant it unchanged:\n%s", got, listing)
+	}
+
+	s.pressKey(ctrl('u'))
+
+	if got := s.detailLines(); !slices.Equal(got, top) {
+		t.Errorf("after ctrl+u the detail column shows\n%s\nwant it back at the top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+	}
+}
+
+func TestDetailHalfPageDownScrollsTheDetailPageHalfAPage(t *testing.T) {
+	t.Parallel()
+	s := atLongDetail(t, halfPageDetailKeys)
+	s.pressKey(enter)
+	top := s.body()
+	half := len(top) / 2
+
+	s.pressKey(ctrl('d'))
+	if got := s.body(); got[0] != top[half] {
+		t.Errorf("after ctrl+d the detail page starts with %q, want line %d %q:\n%s", got[0], half, top[half], s.screen())
+	}
+	s.pressKey(ctrl('u'))
+	if got := s.body(); !slices.Equal(got, top) {
+		t.Errorf("after ctrl+u the detail page shows\n%s\nwant it back at the top", strings.Join(got, "\n"))
+	}
+}
+
+func TestBindingCtrlDAndCtrlUToTheDetailHalfPageActionsWarnsNothing(t *testing.T) {
+	t.Parallel()
+	s := launchWithConfig(t, bdtest.SeededReplay(t), halfPageDetailKeys)
+	s.resize(120, 50)
+
+	s.press("?")
+
+	screen := s.screen()
+	if strings.Contains(screen, "config.toml") {
+		t.Errorf("help lists a warning for the half-page detail bindings:\n%s", screen)
+	}
+	for _, want := range []string{"ctrl-d  scroll the detail beside the listing down half a page", "ctrl-u  scroll the detail beside the listing up half a page"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("help does not show %q:\n%s", want, screen)
+		}
+	}
+}

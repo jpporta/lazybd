@@ -432,6 +432,10 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 		return m.scrollDetailColumn(1), nil
 	case p.is(config.DetailUpAction):
 		return m.scrollDetailColumn(-1), nil
+	case p.is(config.DetailHalfDownAction):
+		return m.scrollDetailColumn(m.halfPage()), nil
+	case p.is(config.DetailHalfUpAction):
+		return m.scrollDetailColumn(-m.halfPage()), nil
 	}
 	for _, a := range p.actions {
 		if change, ok := filterChanges[a]; ok {

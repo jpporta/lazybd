@@ -70,12 +70,19 @@ func (m Model) detailOpen() bool {
 }
 
 // detailKey handles a key press on the detail page: down and up scroll by a
-// line, half_page_down and half_page_up by half a page, top and bottom go to
+// line, half_page_down and half_page_up by half a page, as do
+// detail_half_page_down and detail_half_page_up, top and bottom go to
 // the top and bottom, copy actions copy from the page's Issue, and back
 // returns to the listing. Every other key does nothing.
 func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.detail.offset, len(m.detail.lines), m.halfPage()); ok {
 		return m.scrollDetail(to), nil
+	}
+	switch {
+	case p.is(config.DetailHalfDownAction):
+		return m.scrollDetail(m.detail.offset + m.halfPage()), nil
+	case p.is(config.DetailHalfUpAction):
+		return m.scrollDetail(m.detail.offset - m.halfPage()), nil
 	}
 	if cmd, ok := m.copyKey(p, m.detailIssue()); ok {
 		return m, cmd
