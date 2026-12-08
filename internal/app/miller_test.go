@@ -176,7 +176,8 @@ func TestTheParentColumnHonoursTheListingsFilters(t *testing.T) {
 
 func TestTheParentColumnIsNarrowerThanTheListing(t *testing.T) {
 	t.Parallel()
-	for _, width := range []int{160, 100, 60} {
+	// 100 is the narrowest terminal the miller layout is shown in.
+	for _, width := range []int{160, 120, 100} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			t.Parallel()
 			s := launchWithConfig(t, bdtest.SeededReplay(t), millerConfig)
