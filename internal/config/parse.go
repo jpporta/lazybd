@@ -69,7 +69,7 @@ func (p *parser) setting(name string, value any) {
 	case "copy":
 		p.copyEntries(value)
 	case "layout":
-		p.config.Layout = oneOf(p, path, value, p.config.Layout, SingleLayout, PanelLayout)
+		p.config.Layout = oneOf(p, path, value, p.config.Layout, SingleLayout, PanelLayout, MillerLayout)
 	case "detail_position":
 		p.config.DetailPosition = oneOf(p, path, value, p.config.DetailPosition, Left, Right)
 	case "detail_width":

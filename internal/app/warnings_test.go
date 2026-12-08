@@ -65,12 +65,12 @@ func TestAMistakeInTheConfigIsShownCitingItsLine(t *testing.T) {
 		{
 			name:   "an unknown layout",
 			config: "\nlayout = \"grid\"\n",
-			says:   `config.toml:2: layout "grid" must be "single" or "panel"`,
+			says:   `config.toml:2: layout "grid" must be "single", "panel" or "miller"`,
 		},
 		{
 			name:   "a layout that is not a string",
 			config: "layout = true\n",
-			says:   `config.toml:1: layout must be "single" or "panel"`,
+			says:   `config.toml:1: layout must be "single", "panel" or "miller"`,
 		},
 		{
 			name:   "an unknown detail position",

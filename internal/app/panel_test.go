@@ -129,7 +129,7 @@ func TestThePanelLayoutShowsTheDetailOfTheRowUnderTheCursorBesideTheListing(t *t
 
 func TestTheSingleLayoutShowsNoDetailColumn(t *testing.T) {
 	t.Parallel()
-	for _, config := range []string{"", "layout = \"single\"\n", "layout = \"grid\"\n", "layout = \"miller\"\n"} {
+	for _, config := range []string{"", "layout = \"single\"\n", "layout = \"grid\"\n"} {
 		t.Run(config, func(t *testing.T) {
 			t.Parallel()
 			s := launchWithConfig(t, bdtest.SeededReplay(t), config)

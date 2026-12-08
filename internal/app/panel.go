@@ -12,8 +12,8 @@ import (
 	"github.com/jpporta/lazybd/internal/config"
 )
 
-// panelState is the detail column of the panel layout: the detail of the
-// Issue under the listing's cursor. It is a view of that Issue, never a
+// panelState is the detail column of the panel and miller layouts: the
+// detail of the Issue under the listing's cursor. It is a view of that Issue, never a
 // focus of its own: keys drive the listing.
 type panelState struct {
 	// detail is the detail shown, laid out at the column's width. Its id is
@@ -43,10 +43,11 @@ type panelDetailLoaded struct {
 // row where the cursor settles.
 const followDelay = 150 * time.Millisecond
 
-// panelShown reports whether the detail column is on screen: the panel
-// layout is configured and the detail page is not open.
+// panelShown reports whether the detail column is on screen: the panel or
+// miller layout is configured and the detail page is not open.
 func (m Model) panelShown() bool {
-	return m.config.Layout == config.PanelLayout && !m.detailOpen()
+	layout := m.config.Layout
+	return (layout == config.PanelLayout || layout == config.MillerLayout) && !m.detailOpen()
 }
 
 // cursorIssue returns the id of the Issue under the listing's cursor, or ""
@@ -192,28 +193,39 @@ const loadingDetail = "loading…"
 // panelBox renders into box the listing and the detail column beside it, on
 // the configured side, with the border between them.
 func (m Model) panelBox(box size) []string {
-	th := m.theme()
 	listingWidth, detailWidth := m.panelWidths(box.width)
 	listing := m.listingBox(size{width: listingWidth, height: box.height})
-	text := size{width: max(detailWidth-gutter, 0), height: box.height}
-	var detail []string
-	switch d := m.panel.detail; {
-	case d.id == "":
-		detail = filled(nil, text)
-	case !d.loaded:
-		detail = filled([]string{th.secondary.Render(loadingDetail)}, text)
-	default:
-		detail = d.view(text)
-	}
-	border := th.border.Render("│")
-	space := strings.Repeat(" ", detailWidth-text.width)
+	detail := m.detailColumn(size{width: detailWidth, height: box.height})
+	border := m.theme().border.Render("│")
 	lines := make([]string, box.height)
 	for i := range lines {
 		if m.config.DetailPosition == config.Left {
-			lines[i] = padded(detail[i], text.width) + space + border + padded(listing[i], listingWidth)
+			lines[i] = detail[i] + border + padded(listing[i], listingWidth)
 		} else {
-			lines[i] = padded(listing[i], listingWidth) + border + space + padded(detail[i], text.width)
+			lines[i] = padded(listing[i], listingWidth) + border + detail[i]
 		}
+	}
+	return lines
+}
+
+// detailColumn renders into box the detail column: the detail of the Issue
+// under the cursor, a loading line while it loads, or nothing when the row
+// under the cursor is no Issue. Each line fills the box's width, its text
+// set off from the border by the gutter.
+func (m Model) detailColumn(box size) []string {
+	text := size{width: max(box.width-gutter, 0), height: box.height}
+	var lines []string
+	switch d := m.panel.detail; {
+	case d.id == "":
+		lines = filled(nil, text)
+	case !d.loaded:
+		lines = filled([]string{m.theme().secondary.Render(loadingDetail)}, text)
+	default:
+		lines = d.view(text)
+	}
+	space := strings.Repeat(" ", box.width-text.width)
+	for i, l := range lines {
+		lines[i] = space + padded(l, text.width)
 	}
 	return lines
 }

@@ -37,7 +37,7 @@ type Config struct {
 	DetailPosition Side
 	// DetailWidth is the share of the terminal's width, as a percentage from
 	// MinDetailWidth to MaxDetailWidth, the detail column takes in the panel
-	// layout.
+	// and miller layouts.
 	DetailWidth int
 }
 
@@ -51,6 +51,10 @@ const (
 	// PanelLayout shows the listing with the detail of the Issue under the
 	// cursor in a column beside it.
 	PanelLayout Layout = "panel"
+	// MillerLayout shows three columns: the listing of the level drilled in
+	// from, the current listing, and the detail of the Issue under the
+	// cursor.
+	MillerLayout Layout = "miller"
 )
 
 // Side is a side of the screen.
