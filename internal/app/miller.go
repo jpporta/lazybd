@@ -23,18 +23,14 @@ func (m Model) millerWidths(width int) (parent, listing, detail int) {
 
 // millerBox renders into box the miller layout's three columns, with a
 // border between each: the parent column, the listing and the detail
-// column.
+// column, which is on the right whatever detail_position says.
 func (m Model) millerBox(box size) []string {
 	parentWidth, listingWidth, detailWidth := m.millerWidths(box.width)
-	parent := m.parentBox(size{width: parentWidth, height: box.height})
-	listing := m.listingBox(size{width: listingWidth, height: box.height})
-	detail := m.detailColumn(size{width: detailWidth, height: box.height}, config.Right)
-	border := m.theme().border.Render("│")
-	lines := make([]string, box.height)
-	for i := range lines {
-		lines[i] = padded(parent[i], parentWidth) + border + padded(listing[i], listingWidth) + border + detail[i]
-	}
-	return lines
+	return m.besideEachOther(
+		columnLines{lines: m.parentBox(size{width: parentWidth, height: box.height}), width: parentWidth},
+		columnLines{lines: m.listingBox(size{width: listingWidth, height: box.height}), width: listingWidth},
+		columnLines{lines: m.detailColumnBox(size{width: detailWidth, height: box.height}, config.Right), width: detailWidth},
+	)
 }
 
 // parentBox renders into box the parent column: the listing of the level
@@ -56,12 +52,9 @@ func (m Model) parentBox(box size) []string {
 	}
 	offset = max(min(offset, len(rows)-box.height), 0)
 	th := m.theme()
-	var lines []string
-	for i := offset; i < min(len(rows), offset+box.height); i++ {
-		marker, style := th.parentMarker(i == drilled)
-		lines = append(lines, th.rowLine(rows[i], marker, style, depth == 0, box.width, m.catalogue))
-	}
-	return filled(lines, box)
+	return th.rowsBox(rows, offset, box, depth == 0, m.catalogue, func(i int) (string, lipgloss.Style) {
+		return th.parentMarker(i == drilled)
+	})
 }
 
 // parentMarker returns the marker that starts a row of the parent column

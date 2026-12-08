@@ -90,8 +90,8 @@ type Model struct {
 	detail detailState
 	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
-	// panel is the detail column of the panel and miller layouts.
-	panel panelState
+	// column is the detail column of the panel and miller layouts.
+	column detailColumn
 	// agentDirs are the agent definition directories the catalogue is read
 	// from, and catalogue the Agents read from them.
 	agentDirs []string
@@ -147,7 +147,7 @@ func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
 	m.keys, m.pending = newKeyMap(cfg), ""
 	// The detail page and the detail column are laid out in the theme's
 	// colours.
-	m.panel.laidOut = false
+	m.column.laidOut = false
 	return m.layoutDetail()
 }
 
@@ -263,7 +263,7 @@ func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
 	m.loading = true
 	m.requestedAt = m.clock.Now()
-	return m, tea.Batch(m.loadSnapshot(m.reloads), m.reloadPanel())
+	return m, tea.Batch(m.loadSnapshot(m.reloads), m.reloadDetailColumn())
 }
 
 // setTimer sets the refresh timer to send a Tick once d has passed,
@@ -310,7 +310,7 @@ func (m Model) nameRepository() tea.Msg {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m, cmd := m.update(msg)
 	m, follow := m.followCursor()
-	return m.layoutPanel(), tea.Batch(cmd, follow)
+	return m.layoutDetailColumn(), tea.Batch(cmd, follow)
 }
 
 // update applies msg to the model.
@@ -336,8 +336,8 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m = m.showCopy(msg)
 	case detailLoaded:
 		m = m.showDetail(msg)
-	case panelDetailLoaded:
-		m = m.showPanelDetail(msg)
+	case columnDetailLoaded:
+		m = m.showColumnDetail(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m = m.moveTo(m.cursor).layoutDetail()
@@ -429,9 +429,9 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	}
 	switch {
 	case p.is(config.DetailDownAction):
-		return m.scrollPanel(1), nil
+		return m.scrollDetailColumn(1), nil
 	case p.is(config.DetailUpAction):
-		return m.scrollPanel(-1), nil
+		return m.scrollDetailColumn(-1), nil
 	}
 	for _, a := range p.actions {
 		if change, ok := filterChanges[a]; ok {
@@ -686,10 +686,8 @@ func (m Model) View() tea.View {
 	switch {
 	case m.detailOpen():
 		lines = m.detail.view(body)
-	case m.layout() == config.MillerLayout:
-		lines = m.millerBox(body)
-	case m.panelShown():
-		lines = m.panelBox(body)
+	case m.detailColumnShown():
+		lines = columnLayouts[m.layout()].box(m, body)
 	default:
 		lines = m.listingBox(body)
 	}
@@ -805,10 +803,20 @@ func (m Model) listingBox(box size) []string {
 	if len(rows) == 0 && !m.loadedAt.IsZero() {
 		return filled([]string{"  " + noMatch}, box)
 	}
+	return th.rowsBox(rows, m.offset, box, top, m.catalogue, func(i int) (string, lipgloss.Style) {
+		return th.rowMarker(i == m.cursor)
+	})
+}
+
+// rowsBox renders into box rows from offset, each laid out by rowLine in the
+// box's width with the marker and style mark gives its index, and blank rows
+// below them to the box's height. top says whether the rows are the top
+// level's.
+func (th theme) rowsBox(rows []tree.Entry, offset int, box size, top bool, catalogue agents.Catalogue, mark func(i int) (string, lipgloss.Style)) []string {
 	var lines []string
-	for i := m.offset; i < min(len(rows), m.offset+box.height); i++ {
-		marker, style := th.rowMarker(i == m.cursor)
-		lines = append(lines, th.rowLine(rows[i], marker, style, top, box.width, m.catalogue))
+	for i := offset; i < min(len(rows), offset+box.height); i++ {
+		marker, style := mark(i)
+		lines = append(lines, th.rowLine(rows[i], marker, style, top, box.width, catalogue))
 	}
 	return filled(lines, box)
 }
