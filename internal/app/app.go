@@ -25,7 +25,8 @@ import (
 // a time, filling the window: a listing, or the detail page of one Issue. In
 // the panel layout the listing has the detail of the Issue under its cursor
 // in a column beside it. The miller layout also shows, left of the listing,
-// the listing of the level drilled in from.
+// the listing of the level drilled in from. A terminal too narrow for the
+// configured layout shows the single layout until it widens.
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
@@ -683,7 +684,7 @@ func (m Model) View() tea.View {
 	switch {
 	case m.detailOpen():
 		lines = m.detail.view(body)
-	case m.config.Layout == config.MillerLayout:
+	case m.layout() == config.MillerLayout:
 		lines = m.millerBox(body)
 	case m.panelShown():
 		lines = m.panelBox(body)

@@ -36,7 +36,9 @@ clipboard = %s
 # the detail page of one Issue; "panel" shows the listing with the detail of
 # the Issue under the cursor in a column beside it; "miller" shows the level
 # drilled in from, the listing and the detail of the Issue under the cursor in
-# three columns. R reloads this file and switches layout at once.
+# three columns. A terminal narrower than 80 columns for "panel", or 100 for
+# "miller", shows "single" until it widens. R reloads this file and switches
+# layout at once.
 layout = %q
 
 # The side of the listing the detail column is on in the panel layout: "left"
