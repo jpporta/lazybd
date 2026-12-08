@@ -32,7 +32,8 @@ type Theme struct {
 	// Secondary draws secondary text, such as a detail page's field names
 	// and the tag marking an Agent, which is faint when it has no colour.
 	Secondary Colour
-	// Border draws the box around what is open on top.
+	// Border draws the box around what is open on top, and the border
+	// between columns.
 	Border Colour
 	// Status gives a status, built-in or custom, its colour. A status it
 	// does not name is drawn in the terminal's default colour.
@@ -84,7 +85,7 @@ var roles = []role{
 	{"status_line", "the status line at the bottom, which is faint without a colour", func(t *Theme) *Colour { return &t.StatusLine }},
 	{"unassigned", `"unassigned", which is faint without a colour`, func(t *Theme) *Colour { return &t.Unassigned }},
 	{"secondary", "secondary text, such as field names, faint without a colour", func(t *Theme) *Colour { return &t.Secondary }},
-	{"border", "the border of the box around help, menus and prompts", func(t *Theme) *Colour { return &t.Border }},
+	{"border", "the border of the box around help, menus and prompts, and between columns", func(t *Theme) *Colour { return &t.Border }},
 }
 
 // colors applies the [colors] table at path, whose value is value.

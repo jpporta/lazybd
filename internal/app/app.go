@@ -21,8 +21,10 @@ import (
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
-// Model is the lazybd application. It shows one view at a time, filling the
-// window: a listing, or the detail page of one Issue.
+// Model is the lazybd application. In the single layout it shows one view at
+// a time, filling the window: a listing, or the detail page of one Issue. In
+// the panel layout the listing has the detail of the Issue under its cursor
+// in a column beside it.
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
@@ -86,6 +88,8 @@ type Model struct {
 	detail detailState
 	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
+	// panel is the detail column of the panel layout.
+	panel panelState
 	// agentDirs are the agent definition directories the catalogue is read
 	// from, and catalogue the Agents read from them.
 	agentDirs []string
@@ -185,10 +189,12 @@ func (SystemClock) After(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return Tick{} })
 }
 
-// Tick is the refresh timer's message: it reloads the snapshot once the
-// refresh interval has passed since the latest load was requested, unless a
-// load is still in flight. A bd slower than the timer then shows each result
-// it returns, rather than every result being superseded before it arrives.
+// Tick is the timers' message. It reloads the snapshot once the refresh
+// interval has passed since the latest load was requested, unless a load is
+// still in flight: a bd slower than the timer then shows each result it
+// returns, rather than every result being superseded before it arrives. It
+// also loads the detail column's Issue once the cursor has rested on its row
+// long enough.
 type Tick struct{}
 
 // snapshotLoaded carries the result of loading a snapshot, which reload
@@ -246,12 +252,14 @@ func (m Model) loadSnapshot(reload int) tea.Cmd {
 	}
 }
 
-// reload requests a new snapshot, superseding any reload still in flight.
+// reload requests a new snapshot, superseding any reload still in flight,
+// and reloads the detail column's Issue, so that the column shows the same
+// changes.
 func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
 	m.loading = true
 	m.requestedAt = m.clock.Now()
-	return m, m.loadSnapshot(m.reloads)
+	return m, tea.Batch(m.loadSnapshot(m.reloads), m.reloadPanel())
 }
 
 // setTimer sets the refresh timer to send a Tick once d has passed,
@@ -293,13 +301,23 @@ func (m Model) nameRepository() tea.Msg {
 	return repositoryNamed{name: name}
 }
 
-// Update applies msg to the model.
+// Update applies msg to the model, then points the detail column at the
+// Issue under the cursor, wherever msg left it.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := m.update(msg)
+	m, follow := m.followCursor()
+	return m.layoutPanel(), tea.Batch(cmd, follow)
+}
+
+// update applies msg to the model.
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m = m.showSnapshot(msg)
 	case Tick:
-		return m.tick()
+		m, load := m.loadDue()
+		m, refresh := m.tick()
+		return m, tea.Batch(load, refresh)
 	case repositoryNamed:
 		m.repository = msg.name
 	case catalogueRead:
@@ -314,6 +332,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.showCopy(msg)
 	case detailLoaded:
 		m = m.showDetail(msg)
+	case panelDetailLoaded:
+		m = m.showPanelDetail(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m = m.moveTo(m.cursor).layoutDetail()
@@ -401,7 +421,7 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // listingKey handles a key press in a listing.
 func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
-		return m.moveTo(to), nil
+		return m.moveTo(to).followCursorLater()
 	}
 	for _, a := range p.actions {
 		if change, ok := filterChanges[a]; ok {
@@ -646,9 +666,12 @@ func (m Model) View() tea.View {
 	// the status line down to the terminal's last row.
 	body := size{width: sz.width, height: m.pageHeight()}
 	var lines []string
-	if m.detailOpen() {
+	switch {
+	case m.detailOpen():
 		lines = m.detail.view(body)
-	} else {
+	case m.panelShown():
+		lines = m.panelBox(body)
+	default:
 		lines = m.listingBox(body)
 	}
 	screen := append([]string{th.heading.Render(m.header())}, lines...)

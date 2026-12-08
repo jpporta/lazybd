@@ -27,6 +27,8 @@ type theme struct {
 	secondary lipgloss.Style
 	// box draws the box every overlay is drawn in.
 	box lipgloss.Style
+	// border draws the border between columns.
+	border lipgloss.Style
 	// statuses are the colours of the statuses that have one.
 	statuses map[string]config.Colour
 }
@@ -44,6 +46,7 @@ func newTheme(t config.Theme) theme {
 		failure:    coloured(lipgloss.NewStyle(), t.Failure),
 		secondary:  colouredOrFaint(lipgloss.NewStyle(), t.Secondary),
 		box:        boxFrame(),
+		border:     coloured(lipgloss.NewStyle(), t.Border),
 		statuses:   t.Status,
 	}
 	if t.Cursor.HasColour() {
