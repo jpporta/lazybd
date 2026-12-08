@@ -642,18 +642,39 @@ func (m Model) View() tea.View {
 	case m.err != nil:
 		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
-	lines := m.detailView()
-	if !m.detailOpen() {
-		lines = m.listingView()
-	}
-	// Blank rows push the status line down to the terminal's last row.
-	for len(lines) < m.pageHeight() {
-		lines = append(lines, "")
+	// The body fills the rows between the header and the message, pushing
+	// the status line down to the terminal's last row.
+	body := size{width: sz.width, height: m.pageHeight()}
+	var lines []string
+	if m.detailOpen() {
+		lines = m.detail.view(body)
+	} else {
+		lines = m.listingBox(body)
 	}
 	screen := append([]string{th.heading.Render(m.header())}, lines...)
-	screen = append(screen, m.messageLines(sz.width)...)
-	screen = append(screen, th.statusLine.Render(m.statusLine(sz.width)))
+	screen = append(screen, m.statusBox(size{width: sz.width, height: len(m.messageLines(sz.width)) + 1})...)
 	return fittedView(screen, sz)
+}
+
+// statusBox renders into box the message, when there is one, above the
+// status line, which is the box's last row. When the box is too short for
+// both, the message's first lines are left out; when it is taller, blank
+// rows fill it above them.
+func (m Model) statusBox(box size) []string {
+	lines := append(m.messageLines(box.width), m.theme().statusLine.Render(m.statusLine(box.width)))
+	lines = lines[max(len(lines)-box.height, 0):]
+	blank := make([]string, max(box.height-len(lines), 0))
+	return fit(append(blank, lines...), box)
+}
+
+// filled returns lines cut into box as fit cuts them, with blank rows
+// below them to the box's height.
+func filled(lines []string, box size) []string {
+	lines = fit(lines, box)
+	for len(lines) < box.height {
+		lines = append(lines, "")
+	}
+	return lines
 }
 
 // fittedView returns a view of lines fitted to a terminal of size sz. No
@@ -733,20 +754,20 @@ func fit(lines []string, sz size) []string {
 	return out
 }
 
-// listingView renders the current listing's rows that fit between the
-// header and the status line, each cut to the terminal's width.
-func (m Model) listingView() []string {
+// listingBox renders into box the current listing's rows from its offset,
+// each laid out in the box's width, and blank rows below them to its
+// height.
+func (m Model) listingBox(box size) []string {
 	rows := m.listing()
-	top := len(m.path) == 0
-	width, th := m.size().width, m.theme()
+	top, th := len(m.path) == 0, m.theme()
 	if len(rows) == 0 && !m.loadedAt.IsZero() {
-		return []string{"  " + noMatch}
+		return filled([]string{"  " + noMatch}, box)
 	}
 	var lines []string
-	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
+	for i := m.offset; i < min(len(rows), m.offset+box.height); i++ {
+		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, box.width, m.catalogue))
 	}
-	return lines
+	return filled(lines, box)
 }
 
 // noMatch is what an empty listing says, so it is not mistaken for a
