@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/jpporta/lazybd/internal/config"
 )
 
 // overlay is a view open on top of the listing or detail page, such as help.
@@ -18,45 +20,54 @@ type overlay interface {
 	view(sz size) string
 }
 
-// updateOverlay passes p to the open overlay. Esc closes whatever overlay is
-// open, before the overlay sees it, so there is always one way back. Closing
-// an overlay leaves the view underneath as it was when it opened.
+// textInput is an overlay that takes typed text, such as the Assignee
+// picker. A key that types text is typed into it rather than closing it.
+type textInput interface {
+	takesText()
+}
+
+// updateOverlay passes p to the open overlay. Esc, whatever is bound, and
+// close_overlay close whatever overlay is open, before the overlay sees the
+// press, so there is always one way back; a close_overlay key that types
+// text is typed into an overlay that takes text instead. Closing an overlay
+// leaves the view underneath as it was when it opened.
 func (m Model) updateOverlay(p press) (Model, tea.Cmd) {
 	var cmd tea.Cmd
-	if p.key == "esc" {
+	_, typing := m.overlay.(textInput)
+	if p.key == "esc" || p.is(config.CloseOverlayAction) && (!typing || p.text == "") {
 		m.overlay = nil
 	} else {
 		m.overlay, cmd = m.overlay.update(p, m.size())
 	}
 	if m.overlay == nil {
-		// A g pressed just before closing does not complete gg in the view
-		// underneath.
-		m.pendingG = false
+		// A key pressed just before closing does not complete a doubled key
+		// such as gg in the view underneath.
+		m.pending = ""
 	}
 	return m, cmd
 }
 
 // boxed draws lines in the box every overlay is drawn in, as wide as a
 // terminal of size sz allows, each line cut to the box's inner width.
-func boxed(sz size, lines ...string) string {
+func (th theme) boxed(sz size, lines ...string) string {
 	inner := innerWidth(sz)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, inner, "…")
 	}
-	return boxStyle.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
+	return th.box.MaxWidth(sz.width).Render(strings.Join(lines, "\n"))
 }
 
 // innerWidth returns the columns inside an overlay's box, within its border
 // and padding, in a terminal of size sz. It is at least one.
 func innerWidth(sz size) int {
-	return max(sz.width-boxStyle.GetHorizontalFrameSize(), 1)
+	return max(sz.width-boxFrame().GetHorizontalFrameSize(), 1)
 }
 
 // boxRows returns how many rows an overlay's box has for its scrolled rows
 // in a terminal of size sz, below its border and the heading lines above
 // them. It is at least one.
 func boxRows(sz size, heading int) int {
-	return max(sz.height-boxStyle.GetVerticalFrameSize()-heading, 1)
+	return max(sz.height-boxFrame().GetVerticalFrameSize()-heading, 1)
 }
 
 // scrolled returns the indexes [from, to) of the n rows shown in a window of

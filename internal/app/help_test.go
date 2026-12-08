@@ -31,14 +31,15 @@ var keyMap = []struct {
 	{key: "t", says: "status"},
 	{key: "p", says: "priority"},
 	{key: "d", says: "reopen"},
-	{key: "y", says: "copy the id"},
-	{key: "Y", says: "copy /implement-spec"},
+	{key: "y", says: `copy "seed-a"`},
+	{key: "Y", says: `copy "/implement-spec seed-a"`},
 	{key: "/", says: "filter"},
-	{key: "R", says: "Ready"},
+	{key: "e", says: "Ready"},
 	{key: "m", says: "Me"},
 	{key: "f", says: "status"},
 	{key: "c", says: "Closed"},
 	{key: "r", says: "refresh"},
+	{key: "R", says: "reload the config"},
 	{key: "?", says: "help"},
 	{key: "q", says: "quit"},
 }
@@ -57,6 +58,62 @@ func TestQuestionMarkOpensHelpListingEveryBinding(t *testing.T) {
 		if line := s.bindingLine(b.key); !strings.Contains(line, b.says) {
 			t.Errorf("help line for %s is %q, want one saying %q\nscreen:\n%s", b.key, line, b.says, s.screen())
 		}
+	}
+}
+
+// TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder pins the whole help
+// screen, so that changing where its lines come from leaves it as it was. An
+// action bound to several keys, such as go up on h and -, has a line for each
+// key, and a key that does something else on the detail page, as - does,
+// says both on its one line.
+func TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder(t *testing.T) {
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(120, 50)
+
+	s.press("?")
+
+	want := `╭──────────────────────────────────────────────────────────────────╮
+│ Help                                                             │
+│                                                                  │
+│ Navigation                                                       │
+│   j       move the cursor down, or scroll the detail page down   │
+│   k       move the cursor up, or scroll the detail page up       │
+│   gg      move to the first row, or the top of the detail page   │
+│   G       move to the last row, or the bottom of the detail page │
+│   ctrl-d  move down half a page                                  │
+│   ctrl-u  move up half a page                                    │
+│   l       drill into the row under the cursor                    │
+│   h       go up one level                                        │
+│   -       go up one level, or back from the detail page          │
+│   Enter   open the detail page of the row under the cursor       │
+│   Esc     close what is open on top, or clear the text filter    │
+│                                                                  │
+│ Actions                                                          │
+│   a       assign to Me, or unassign when assigned to Me          │
+│   A       pick an Assignee                                       │
+│   t       set the status                                         │
+│   p       set the priority                                       │
+│   d       close, or reopen a Closed Issue                        │
+│   y       copy "seed-a"                                          │
+│   Y       copy "/implement-spec seed-a"                          │
+│                                                                  │
+│ Filters                                                          │
+│   /       filter by id and title; Enter keeps it, Esc clears it  │
+│   e       show only Ready Issues                                 │
+│   m       show only Issues assigned to Me                        │
+│   f       show only one status, or any status again              │
+│   c       show or hide Closed Issues                             │
+│                                                                  │
+│ General                                                          │
+│   r       refresh now                                            │
+│   R       reload the config file                                 │
+│   ?       show or close this help                                │
+│   q       quit                                                   │
+│                                                                  │
+│ Esc or ? closes help                                             │
+╰──────────────────────────────────────────────────────────────────╯`
+	if got := s.screen(); got != want {
+		t.Errorf("help screen is:\n%s\nwant:\n%s", got, want)
 	}
 }
 

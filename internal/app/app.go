@@ -17,6 +17,7 @@ import (
 	"github.com/jpporta/lazybd/internal/agents"
 	"github.com/jpporta/lazybd/internal/bd"
 	"github.com/jpporta/lazybd/internal/beads"
+	"github.com/jpporta/lazybd/internal/config"
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
@@ -25,12 +26,17 @@ import (
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
-	// clipboard is where y and Y copy to.
+	// clipboard is how copy actions copy: it runs the configured clipboard
+	// command.
 	clipboard Clipboard
-	// now reads the clock.
-	now func() time.Time
-	// every is how often the timer reloads the snapshot, or 0 for no timer.
-	every time.Duration
+	// clock reads the time and runs the refresh timer.
+	clock Clock
+	// source is the config source, read at launch and again on
+	// reload_config. config is the Config last read from it, and warnings
+	// the mistakes found in it.
+	source   config.Source
+	config   config.Config
+	warnings []config.Warning
 
 	snapshot beads.Snapshot
 	err      error
@@ -43,6 +49,12 @@ type Model struct {
 	// reloads counts the reloads requested since launch; only the result of
 	// the latest is shown.
 	reloads int
+	// requestedAt is when the latest snapshot load was requested: the timer
+	// reloads once the refresh interval has passed since.
+	requestedAt time.Time
+	// timerDue is when the refresh timer last set will fire. A Tick before
+	// it comes from a timer since replaced, and is ignored.
+	timerDue time.Time
 	// loading is set while the latest snapshot load, at launch or for a
 	// reload, has not returned.
 	loading bool
@@ -61,8 +73,11 @@ type Model struct {
 	filter tree.Filter
 	// typing is set while the text filter takes key presses as text.
 	typing bool
-	// pendingG is set by a g press, so that a second g completes gg.
-	pendingG bool
+	// keys are the keys each action is bound to.
+	keys keyMap
+	// pending is the key just pressed when it began a doubled key such as
+	// gg, so that pressing it again completes it, and "" otherwise.
+	pending string
 	// width and height are the terminal's size in columns and rows.
 	width, height int
 	// overlay is the view open on top, or nil when none is.
@@ -91,18 +106,87 @@ type position struct {
 	cursor, offset int
 }
 
-// New returns the application reading beads through runner and the time
-// through now, copying to clipboard, reloading the snapshot every so often;
-// every of 0 starts no timer, leaving reloads to Tick messages and the r key.
-// ctx bounds every bd call the application makes. The agent catalogue is
-// read from agentDirs, the user-level and repository-level agent definition
-// directories.
-func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, now func() time.Time, every time.Duration, agentDirs ...string) Model {
+// New returns the application reading beads through runner, the time and
+// the refresh timer through clock, and its Config through source, copying
+// through clipboard, which runs the configured clipboard command. ctx bounds
+// every bd call and clipboard command the application runs. The agent
+// catalogue is read from agentDirs, the user-level and repository-level
+// agent definition directories.
+func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock, source config.Source, agentDirs ...string) Model {
+	cfg, warnings := config.Load(source)
 	// Init starts the launch's snapshot load.
-	return Model{ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, now: now, every: every, agentDirs: agentDirs, loading: true}
+	m := Model{
+		ctx: ctx, gateway: beads.NewGateway(runner), clipboard: clipboard, clock: clock,
+		source: source, agentDirs: agentDirs, loading: true, requestedAt: clock.Now(),
+		// Init sets the first refresh timer, a refresh interval from now.
+		timerDue: clock.Now().Add(cfg.RefreshInterval),
+		// The startup filters apply at launch only; their keys toggle them
+		// from then on, and reload_config leaves them as they are.
+		filter: tree.Filter{ShowClosed: cfg.Startup.ShowClosed, Ready: cfg.Startup.Ready, Mine: cfg.Startup.Mine},
+	}
+	return m.applyConfig(cfg, warnings).say(warningMessage(warnings))
 }
 
-// Tick is the refresh timer's message: it reloads the snapshot, unless a
+// applyConfig makes cfg, with warnings the mistakes found in it, the
+// Config lazybd runs with, at launch and on reload_config. Settings read
+// where they are used, such as the clipboard command and the theme, take
+// effect from the next use; the rest are applied here. reloadConfig
+// restarts the refresh timer when the refresh interval changes.
+//
+// A new setting must take effect here too, or from where it is used, so
+// that reload_config applies it without a restart. Only the startup
+// filters are applied by New alone, since a reload keeps where the user is.
+func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
+	m.config, m.warnings = cfg, warnings
+	m.keys, m.pending = newKeyMap(cfg), ""
+	// The detail page is laid out in the theme's colours.
+	return m.layoutDetail()
+}
+
+// reloadConfig reads the config source again and applies what it reads,
+// keeping the filters, the cursor, the drill path and the detail page. The
+// message confirms the reload, or reports the first warning. A changed
+// refresh interval restarts the refresh timer, so that a shorter one need
+// not wait for the timer set with the old one.
+func (m Model) reloadConfig() (Model, tea.Cmd) {
+	cfg, warnings := config.Load(m.source)
+	interval := m.config.RefreshInterval
+	m = m.applyConfig(cfg, warnings)
+	var timer tea.Cmd
+	if cfg.RefreshInterval != interval {
+		m, timer = m.setTimer(cfg.RefreshInterval)
+	}
+	if len(warnings) > 0 {
+		return m.say(warningMessage(warnings)), timer
+	}
+	return m.say(message{text: reloadedConfig}), timer
+}
+
+// reloadedConfig confirms a reload of the config file with no warnings.
+const reloadedConfig = "Reloaded config"
+
+// Clock is the time as the application reads it, and its refresh timer.
+type Clock interface {
+	// Now returns the current time.
+	Now() time.Time
+	// After returns the command sending Tick once d has passed, or nil when
+	// the clock runs no timers.
+	After(d time.Duration) tea.Cmd
+}
+
+// SystemClock is the computer's clock.
+type SystemClock struct{}
+
+// Now returns the current time.
+func (SystemClock) Now() time.Time { return time.Now() }
+
+// After returns the command sending Tick once d has passed.
+func (SystemClock) After(d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return Tick{} })
+}
+
+// Tick is the refresh timer's message: it reloads the snapshot once the
+// refresh interval has passed since the latest load was requested, unless a
 // load is still in flight. A bd slower than the timer then shows each result
 // it returns, rather than every result being superseded before it arrives.
 type Tick struct{}
@@ -128,9 +212,9 @@ type meIdentified struct {
 }
 
 // Init loads the first snapshot, the repository's name, who Me is and the
-// agent catalogue, and starts the refresh timer.
+// agent catalogue, and starts the refresh timer New set timerDue for.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.readCatalogue, m.nextTick())
+	return tea.Batch(m.loadSnapshot(0), m.nameRepository, m.identifyMe, m.readCatalogue, m.clock.After(m.config.RefreshInterval))
 }
 
 // catalogueRead carries the agent catalogue.
@@ -158,7 +242,7 @@ func (m Model) identifyMe() tea.Msg {
 func (m Model) loadSnapshot(reload int) tea.Cmd {
 	return func() tea.Msg {
 		snap, err := m.gateway.LoadSnapshot(m.ctx)
-		return snapshotLoaded{reload: reload, snapshot: snap, err: err, at: m.now()}
+		return snapshotLoaded{reload: reload, snapshot: snap, err: err, at: m.clock.Now()}
 	}
 }
 
@@ -166,16 +250,36 @@ func (m Model) loadSnapshot(reload int) tea.Cmd {
 func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
 	m.loading = true
+	m.requestedAt = m.clock.Now()
 	return m, m.loadSnapshot(m.reloads)
 }
 
-// nextTick returns the command sending the next Tick, or nil when there is no
-// timer.
-func (m Model) nextTick() tea.Cmd {
-	if m.every <= 0 {
-		return nil
+// setTimer sets the refresh timer to send a Tick once d has passed,
+// replacing the one set before: a Tick from that one is ignored.
+func (m Model) setTimer(d time.Duration) (Model, tea.Cmd) {
+	m.timerDue = m.clock.Now().Add(d)
+	return m, m.clock.After(d)
+}
+
+// tick handles the refresh timer's Tick: it reloads the snapshot once a
+// refresh interval has passed since the latest load was requested, and sets
+// the timer for the next one. A load requested since the timer was set, by
+// the r key or a write, puts the next reload off until an interval after it.
+// A Tick before timerDue comes from a replaced timer and changes nothing, so
+// that only one timer runs.
+func (m Model) tick() (Model, tea.Cmd) {
+	if m.clock.Now().Before(m.timerDue) {
+		return m, nil
 	}
-	return tea.Tick(m.every, func(time.Time) tea.Msg { return Tick{} })
+	if m.loading {
+		return m.setTimer(m.config.RefreshInterval)
+	}
+	if wait := m.config.RefreshInterval - m.clock.Now().Sub(m.requestedAt); wait > 0 {
+		return m.setTimer(wait)
+	}
+	m, reload := m.reload()
+	m, next := m.setTimer(m.config.RefreshInterval)
+	return m, tea.Batch(reload, next)
 }
 
 // nameRepository reads the repository's name. Failing to read it leaves the
@@ -195,11 +299,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotLoaded:
 		m = m.showSnapshot(msg)
 	case Tick:
-		if m.loading {
-			return m, m.nextTick()
-		}
-		m, reload := m.reload()
-		return m, tea.Batch(reload, m.nextTick())
+		return m.tick()
 	case repositoryNamed:
 		m.repository = msg.name
 	case catalogueRead:
@@ -262,29 +362,35 @@ func sameEntry(a, b tree.Entry) bool {
 	return a.NoEpic == b.NoEpic && a.Issue.ID == b.Issue.ID
 }
 
-// keyPress handles a key press: the open overlay takes it, then q, ctrl+c
-// and ? act in both views, and any other key goes to the view shown.
+// keyPress handles a key press: the open overlay or the text filter takes
+// it, then quit, help, refresh and reload_config act in both views, and any
+// other key goes to the view shown.
+// ctrl+c always quits, whatever is open and whatever quit is bound to.
 func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	key := msg.String()
 	m = m.say(message{})
-	p := press{key: key, text: msg.Text, gg: m.pendingG && key == "g"}
-	if m.typing && key != "ctrl+c" {
-		m.pendingG = false
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	var p press
+	p, m.pending = m.keys.press(key, msg.Text, m.pending)
+	if m.typing {
+		m.pending = ""
 		return m.typeFilter(p), nil
 	}
-	m.pendingG = key == "g" && !p.gg
-	// ctrl+c quits even from an overlay.
-	if m.overlay != nil && key != "ctrl+c" {
+	if m.overlay != nil {
 		return m.updateOverlay(p)
 	}
-	switch key {
-	case "q", "ctrl+c":
+	switch {
+	case p.is(config.QuitAction):
 		return m, tea.Quit
-	case "?":
-		m.overlay = helpOverlay{}
+	case p.is(config.HelpAction):
+		m.overlay = newHelp(m.keys, m.helpGroups(), m.warnings, m.theme())
 		return m, nil
-	case "r":
+	case p.is(config.RefreshAction):
 		return m.reload()
+	case p.is(config.ReloadConfigAction):
+		return m.reloadConfig()
 	}
 	if m.detailOpen() {
 		return m.detailKey(p)
@@ -292,62 +398,55 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 	return m.listingKey(p)
 }
 
-// press is a key press as the views handle it: the key, and whether it
-// completes gg.
-type press struct {
-	key string
-	// text is what the key types, or "" for a key that types nothing.
-	text string
-	gg   bool
-}
-
 // listingKey handles a key press in a listing.
 func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to), nil
 	}
-	if change, ok := filterKeys[p.key]; ok {
-		return m.refilter(change), nil
+	for _, a := range p.actions {
+		if change, ok := filterChanges[a]; ok {
+			return m.refilter(change), nil
+		}
 	}
-	switch p.key {
-	case "l":
+	if issue, ok := m.actedOn(); ok {
+		if cmd, ok := m.copyKey(p, issue); ok {
+			return m, cmd
+		}
+	}
+	switch {
+	case p.is(config.DrillInAction):
 		m = m.drillIn()
-	case "h", "-":
+	case p.is(config.GoUpAction):
 		m = m.goUp()
-	case "enter":
+	case p.is(config.OpenDetailAction):
 		if issue, ok := m.actedOn(); ok {
 			return m.openDetail(issue.ID)
 		}
-	case "a":
+	case p.is(config.AssignToMeAction):
 		return m.toggleAssignedToMe()
-	case "t":
+	case p.is(config.SetStatusAction):
 		m = m.openStatusSetter()
-	case "p":
+	case p.is(config.SetPriorityAction):
 		m = m.openPriorityPrompt()
-	case "d":
+	case p.is(config.CloseOrReopenAction):
 		return m.closeOrReopen()
-	case "A":
+	case p.is(config.PickAssigneeAction):
 		m = m.openAssigneePicker()
-	case "y", "Y":
-		if issue, ok := m.actedOn(); ok {
-			cmd, _ := m.copyKey(p, issue.ID)
-			return m, cmd
-		}
-	case "f":
-		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status)
-	case "/":
+	case p.is(config.FilterStatusAction):
+		m.overlay = newStatusMenu(m.snapshot.Statuses, m.filter.Status, m.theme())
+	case p.is(config.FilterTextAction):
 		m.typing = true
 	}
 	return m, nil
 }
 
-// filterKeys are the listing's keys that change the filter at once, each
-// with its change.
-var filterKeys = map[string]func(*tree.Filter){
-	"c":   func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
-	"R":   func(f *tree.Filter) { f.Ready = !f.Ready },
-	"m":   func(f *tree.Filter) { f.Mine = !f.Mine },
-	"esc": clearText,
+// filterChanges are the listing's actions that change the filter at once,
+// each with its change. In a listing, close_overlay clears the text filter.
+var filterChanges = map[action]func(*tree.Filter){
+	config.ToggleClosedAction: func(f *tree.Filter) { f.ShowClosed = !f.ShowClosed },
+	config.FilterReadyAction:  func(f *tree.Filter) { f.Ready = !f.Ready },
+	config.FilterMineAction:   func(f *tree.Filter) { f.Mine = !f.Mine },
+	config.CloseOverlayAction: clearText,
 }
 
 // clearText clears the text filter.
@@ -384,29 +483,29 @@ func (m Model) refilter(change func(*tree.Filter)) Model {
 	return m.moveToEntry(was, m.cursor)
 }
 
-// motion returns where the motion key in p moves to from index from, in a
-// view whose last index is last and whose half page is halfPage rows, and
-// false when the key is not a motion. Every view uses it: a listing moves
-// its cursor, the detail page and help their first line shown. The target
-// may lie outside the view; the caller clamps it.
+// motion returns where the motion action in p moves to from index from, in
+// a view whose last index is last and whose half page is halfPage rows, and
+// false when p triggers no motion. Every view uses it: a listing moves its
+// cursor, the detail page and help their first line shown. The target may
+// lie outside the view; the caller clamps it.
 //
-//	key           target
-//	j / k         from+1 / from-1
-//	ctrl-d/ctrl-u from ± halfPage
-//	gg / G        0 / last
+//	action                        target
+//	down / up                     from+1 / from-1
+//	half_page_down / half_page_up from ± halfPage
+//	top / bottom                  0 / last
 func motion(p press, from, last, halfPage int) (target int, ok bool) {
 	switch {
-	case p.key == "j":
+	case p.is(config.DownAction):
 		return from + 1, true
-	case p.key == "k":
+	case p.is(config.UpAction):
 		return from - 1, true
-	case p.key == "ctrl+d":
+	case p.is(config.HalfPageDownAction):
 		return from + halfPage, true
-	case p.key == "ctrl+u":
+	case p.is(config.HalfPageUpAction):
 		return from - halfPage, true
-	case p.key == "g" && p.gg:
+	case p.is(config.TopAction):
 		return 0, true
-	case p.key == "G":
+	case p.is(config.BottomAction):
 		return last, true
 	}
 	return 0, false
@@ -528,18 +627,18 @@ func entryName(entry tree.Entry) string {
 
 // View renders the screen.
 func (m Model) View() tea.View {
-	sz := m.size()
+	sz, th := m.size(), m.theme()
 	switch {
 	case m.overlay != nil:
 		return fittedView(strings.Split(m.overlay.view(sz), "\n"), sz)
 	case errors.Is(m.err, bd.ErrNotRunnable):
-		return fittedView(errorScreen("lazybd could not run bd.",
+		return fittedView(th.errorScreen("lazybd could not run bd.",
 			"Install beads (https://github.com/gastownhall/beads) and check that bd is on your PATH, then start lazybd again.",
-			m.err, sz.width), sz)
+			m.err, m.quitHint(), sz.width), sz)
 	case errors.Is(m.err, beads.ErrNoDatabase):
-		return fittedView(errorScreen("No beads database found from this directory.",
+		return fittedView(th.errorScreen("No beads database found from this directory.",
 			"Run bd init here to create one, or start lazybd inside a repository that uses beads.",
-			m.err, sz.width), sz)
+			m.err, m.quitHint(), sz.width), sz)
 	case m.err != nil:
 		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
@@ -551,9 +650,9 @@ func (m Model) View() tea.View {
 	for len(lines) < m.pageHeight() {
 		lines = append(lines, "")
 	}
-	screen := append([]string{headingStyle.Render(m.header())}, lines...)
+	screen := append([]string{th.heading.Render(m.header())}, lines...)
 	screen = append(screen, m.messageLines(sz.width)...)
-	screen = append(screen, statusLineStyle.Render(m.statusLine(sz.width)))
+	screen = append(screen, th.statusLine.Render(m.statusLine(sz.width)))
 	return fittedView(screen, sz)
 }
 
@@ -639,13 +738,13 @@ func fit(lines []string, sz size) []string {
 func (m Model) listingView() []string {
 	rows := m.listing()
 	top := len(m.path) == 0
-	width := m.size().width
+	width, th := m.size().width, m.theme()
 	if len(rows) == 0 && !m.loadedAt.IsZero() {
 		return []string{"  " + noMatch}
 	}
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		lines = append(lines, rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
+		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
 	}
 	return lines
 }
@@ -661,8 +760,8 @@ const noMatch = "no issues match"
 // as an Agent. When the row is too wide its title is cut first, and left out
 // when too little of it would show, so the parts that tell rows apart stay
 // on screen.
-func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
-	marker, style := rowMarker(selected)
+func (th theme) rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
+	marker, style := th.rowMarker(selected)
 	sep := style.Render("  ")
 	lead, title := style.Render(marker), ""
 	var tail []string
@@ -674,9 +773,9 @@ func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.C
 		if symbol == "" {
 			symbol = "?"
 		}
-		lead += statusStyle(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
+		lead += th.status(issue.Status, style).Render(symbol) + style.Render(" "+entryName(entry))
 		title = style.Render(issue.Title)
-		tail = append(tail, style.Render(fmt.Sprintf("P%d", issue.Priority)), assigneeText(issue.Assignee, catalogue, style))
+		tail = append(tail, style.Render(priorityLabel(issue.Priority)), th.assigneeText(issue.Assignee, catalogue, style))
 	}
 	if top {
 		tail = append(tail, style.Render(fmt.Sprintf("%d/%d", entry.Closed, entry.Total)))
@@ -704,64 +803,35 @@ func rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.C
 // show too little of it to recognise.
 const minTitleWidth = 8
 
-// rowMarker returns the marker that starts a listing row and the style the
-// row is drawn in: the row under the cursor is marked and highlighted.
-func rowMarker(selected bool) (marker string, style lipgloss.Style) {
-	if selected {
-		return "▸ ", selectedStyle
+// quitHint says how to quit: with the first key quit is bound to, or with
+// ctrl-c, which always quits, when quit has no key.
+func (m Model) quitHint() string {
+	if keys := m.keys[config.QuitAction]; len(keys) > 0 {
+		return keyLabel(keys[0]) + " quit"
 	}
-	return "  ", lipgloss.NewStyle()
+	return keyLabel("ctrl+c") + " quit"
 }
 
 // errorScreen lays out in width columns a screen shown instead of a listing
 // when lazybd cannot show anything: what went wrong, how to fix it, bd's
-// error and how to quit.
-func errorScreen(problem, fix string, err error, width int) []string {
-	lines := renderLines(headingStyle, wrap(problem, width))
-	for _, text := range []string{fix, err.Error(), "q quit"} {
+// error and quit, which says how to quit.
+func (th theme) errorScreen(problem, fix string, err error, quit string, width int) []string {
+	lines := renderLines(th.heading, wrap(problem, width))
+	for _, text := range []string{fix, err.Error(), quit} {
 		lines = append(append(lines, ""), wrap(text, width)...)
 	}
 	return lines
 }
 
-var (
-	headingStyle    = lipgloss.NewStyle().Bold(true)
-	statusLineStyle = lipgloss.NewStyle().Faint(true)
-	selectedStyle   = lipgloss.NewStyle().Bold(true).Reverse(true)
-	unassignedStyle = lipgloss.NewStyle().Faint(true).Italic(true)
-	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
-)
-
-// statusColours gives each of beads' built-in statuses its own colour, from
-// the terminal's 16-colour palette so it follows the user's theme. A custom
-// status is drawn in the default colour.
-var statusColours = map[string]string{
-	"open":        "4",  // blue
-	"in_progress": "3",  // yellow
-	"blocked":     "1",  // red
-	"deferred":    "5",  // magenta
-	"closed":      "2",  // green
-	"pinned":      "6",  // cyan
-	"hooked":      "13", // bright magenta
-}
-
-// statusStyle returns base in status's colour, or base itself for a custom
-// status.
-func statusStyle(status string, base lipgloss.Style) lipgloss.Style {
-	if colour, ok := statusColours[status]; ok {
-		return base.Foreground(lipgloss.Color(colour))
-	}
-	return base
-}
-
-// assigneeText renders assignee in base, in agentStyle when catalogue names
-// it as an Agent, or "unassigned", set apart from a name, when there is none.
-func assigneeText(assignee string, catalogue agents.Catalogue, base lipgloss.Style) string {
+// assigneeText renders assignee in base, in the Agent style when catalogue
+// names it as an Agent, or "unassigned", set apart from a name, when there is
+// none.
+func (th theme) assigneeText(assignee string, catalogue agents.Catalogue, base lipgloss.Style) string {
 	switch {
 	case assignee == "":
-		return base.Inherit(unassignedStyle).Render("unassigned")
+		return base.Inherit(th.unassigned).Render("unassigned")
 	case catalogue.Has(assignee):
-		return base.Inherit(agentStyle).Render(assignee)
+		return base.Inherit(th.agent).Render(assignee)
 	}
 	return base.Render(assignee)
 }

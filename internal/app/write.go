@@ -81,13 +81,10 @@ func (m Model) messageLines(width int) []string {
 	}
 	style := lipgloss.NewStyle()
 	if m.message.failed {
-		style = failureStyle
+		style = m.theme().failure
 	}
 	return renderLines(style, lines)
 }
-
-// failureStyle draws a failure's message.
-var failureStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 
 // toggleAssignedToMe assigns the Issue under the cursor to Me, replacing any
 // other Assignee, or unassigns it when it is assigned to Me already. It does

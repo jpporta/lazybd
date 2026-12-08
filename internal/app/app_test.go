@@ -42,37 +42,101 @@ type session struct {
 	clock time.Time
 	// copied is every text the application put on the clipboard, in order.
 	// A copy is observed here, as quitting is, because it leaves no trace
-	// in bd. clipboardErr, when set, makes every copy fail with it.
-	copied       []string
-	clipboardErr error
+	// in bd. clipboardCommands is the clipboard command each copy ran, in
+	// the same order. clipboardErr, when set, makes every copy fail with it.
+	copied            []string
+	clipboardCommands [][]string
+	clipboardErr      error
+	// clipboard, when set, replaces the session's clipboard writer, for a
+	// test that runs a real clipboard command.
+	clipboard app.Clipboard
+	// config is the config file's text the application reads, or nil when
+	// there is no config file; configErr, when set, makes reading it fail.
+	config    *string
+	configErr error
+	// timers are when each refresh timer the application has set and the
+	// test has not yet fired with waitUntil will fire.
+	timers []time.Time
 }
 
-// launch constructs the whole application around runner, reading Agents
-// from agentDirs, and runs its start-up commands to completion.
+// launch constructs the whole application around runner, with no config
+// file, reading Agents from agentDirs, and runs its start-up commands to
+// completion.
 func launch(t *testing.T, runner bd.Runner, agentDirs ...string) *session {
 	t.Helper()
-	s, startup := start(t, runner, agentDirs...)
+	return launchWith(t, runner, func(*session) {}, agentDirs...)
+}
+
+// launchWithConfig is launch with a config file whose text is config.
+func launchWithConfig(t *testing.T, runner bd.Runner, config string, agentDirs ...string) *session {
+	t.Helper()
+	return launchWith(t, runner, func(s *session) { s.config = &config }, agentDirs...)
+}
+
+// launchWith is launch with the session set up by setup before the
+// application is constructed.
+func launchWith(t *testing.T, runner bd.Runner, setup func(*session), agentDirs ...string) *session {
+	t.Helper()
+	s, startup := startWith(t, runner, setup, agentDirs...)
 	s.run(startup)
 	return s
 }
 
-// start constructs the whole application around runner, reading Agents from
-// agentDirs, and returns its start-up commands without running them, so a
-// test can press keys before the snapshot has loaded.
+// start constructs the whole application around runner, with no config
+// file, reading Agents from agentDirs, and returns its start-up commands
+// without running them, so a test can press keys before the snapshot has
+// loaded.
 func start(t *testing.T, runner bd.Runner, agentDirs ...string) (*session, tea.Cmd) {
 	t.Helper()
+	return startWith(t, runner, func(*session) {}, agentDirs...)
+}
+
+// startWith is start with the session set up by setup before the
+// application is constructed.
+func startWith(t *testing.T, runner bd.Runner, setup func(*session), agentDirs ...string) (*session, tea.Cmd) {
+	t.Helper()
 	s := &session{t: t, clock: launchedAt}
-	// No refresh timer: tests refresh by sending the tick message.
-	s.model = app.New(context.Background(), runner, s.copy, func() time.Time { return s.clock }, 0, agentDirs...)
+	setup(s)
+	clipboard := s.clipboard
+	if clipboard == nil {
+		clipboard = s.copy
+	}
+	s.model = app.New(context.Background(), runner, clipboard, testClock{s}, s.readConfig, agentDirs...)
 	return s, s.model.Init()
 }
 
-// copy is the clipboard the application writes to.
-func (s *session) copy(text string) error {
+// readConfig is the config source the application reads.
+func (s *session) readConfig() (text string, found bool, err error) {
+	switch {
+	case s.configErr != nil:
+		return "", true, s.configErr
+	case s.config == nil:
+		return "", false, nil
+	}
+	return *s.config, true, nil
+}
+
+// testClock is the session's clock. It runs no timers itself: it records
+// when each would fire, for waitUntil to fire them, and tests can also
+// refresh by sending the tick message with tickAt, after moving the clock
+// on.
+type testClock struct{ s *session }
+
+func (c testClock) Now() time.Time { return c.s.clock }
+
+func (c testClock) After(d time.Duration) tea.Cmd {
+	c.s.timers = append(c.s.timers, c.s.clock.Add(d))
+	return nil
+}
+
+// copy is the clipboard writer the application copies through. It records
+// the clipboard command and the text rather than running the command.
+func (s *session) copy(_ context.Context, command []string, text string) error {
 	if s.clipboardErr != nil {
 		return s.clipboardErr
 	}
 	s.copied = append(s.copied, text)
+	s.clipboardCommands = append(s.clipboardCommands, command)
 	return nil
 }
 

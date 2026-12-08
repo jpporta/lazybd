@@ -1,0 +1,91 @@
+package app
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jpporta/lazybd/internal/config"
+)
+
+// action is something a key does, named as the help screen groups it. Each
+// view decides what an action means there: back, for instance, acts only on
+// the detail page. An action holds one of the action names config declares,
+// such as config.DownAction, or a copy action's name.
+type action string
+
+// keyMap is the keys each action, copy actions included, is bound to.
+type keyMap map[action][]string
+
+// newKeyMap returns the key map of cfg: the keys it binds each action and
+// each copy action to.
+func newKeyMap(cfg config.Config) keyMap {
+	k := keyMap{}
+	for name, bound := range cfg.Keys {
+		k[action(name)] = bound
+	}
+	for _, c := range cfg.Copy {
+		k[action(c.Name)] = c.Keys
+	}
+	return k
+}
+
+// press is a key press as the views handle it.
+type press struct {
+	key string
+	// text is what the key types, or "" for a key that types nothing.
+	text string
+	// actions are the actions the press triggers, each view acting on those
+	// it has a meaning for.
+	actions []action
+}
+
+// is reports whether p triggers a.
+func (p press) is(a action) bool {
+	return slices.Contains(p.actions, a)
+}
+
+// press returns the press of key, typing text, given the key pressed just
+// before it when that began a doubled key, or "" when it did not. It also
+// returns what to keep as pending for the next press: key when it begins a
+// doubled key and does not complete one.
+func (k keyMap) press(key, text, pending string) (p press, nextPending string) {
+	p = press{key: key, text: text}
+	completes, begins := false, false
+	for _, name := range slices.Sorted(maps.Keys(k)) {
+		for _, bound := range k[name] {
+			single, isDoubled := config.DoubledOf(bound)
+			switch {
+			case bound == key:
+				p.actions = append(p.actions, name)
+			case isDoubled && single == key:
+				begins = true
+				if pending == key {
+					completes = true
+					p.actions = append(p.actions, name)
+				}
+			}
+		}
+	}
+	if begins && !completes {
+		nextPending = key
+	}
+	return p, nextPending
+}
+
+// keyLabel returns key as the help screen spells it: ctrl+d as ctrl-d, a
+// named key such as enter capitalised, and a character or a doubled
+// character as it is.
+func keyLabel(key string) string {
+	if _, ok := config.DoubledOf(key); ok || utf8.RuneCountInString(key) <= 1 {
+		return key
+	}
+	// The last character is the key itself even when it is a +.
+	if i := strings.LastIndex(key[:len(key)-1], "+"); i >= 0 {
+		return strings.ReplaceAll(key[:i], "+", "-") + "-" + key[i+1:]
+	}
+	r, size := utf8.DecodeRuneInString(key)
+	return string(unicode.ToUpper(r)) + key[size:]
+}

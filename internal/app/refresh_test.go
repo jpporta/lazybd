@@ -14,9 +14,39 @@ import (
 	"github.com/jpporta/lazybd/internal/bd/bdtest"
 )
 
-// tick sends the refresh timer's tick, as the timer does every few seconds.
+// defaultRefresh is how often lazybd refreshes with no config file.
+const defaultRefresh = 3 * time.Second
+
+// tick moves the clock on by the default refresh interval and sends the
+// refresh timer's tick, as the timer does every few seconds.
 func (s *session) tick() {
+	s.tickAt(s.clock.Add(defaultRefresh))
+}
+
+// tickAt sets the clock to at and sends the refresh timer's tick.
+func (s *session) tickAt(at time.Time) {
+	s.clock = at
 	s.run(func() tea.Msg { return app.Tick{} })
+}
+
+// waitUntil moves the clock on to at, firing each refresh timer the
+// application has set as the clock reaches it, as the real timers do.
+func (s *session) waitUntil(at time.Time) {
+	for {
+		next := -1
+		for i, due := range s.timers {
+			if !due.After(at) && (next < 0 || due.Before(s.timers[next])) {
+				next = i
+			}
+		}
+		if next < 0 {
+			break
+		}
+		s.clock = s.timers[next]
+		s.timers = slices.Delete(s.timers, next, next+1)
+		s.run(func() tea.Msg { return app.Tick{} })
+	}
+	s.clock = at
 }
 
 // agent changes the seeded database in dir through the real bd, as an agent
@@ -118,8 +148,10 @@ func TestAReloadLeavesTheViewAsItIs(t *testing.T) {
 
 			s.tick()
 
-			if got := s.screen(); got != before {
-				t.Errorf("after a reload the screen is:\n%s\nwant it unchanged:\n%s", got, before)
+			// Only the load time moves on, to the tick's.
+			want := strings.Replace(before, "loaded 14:05:09", "loaded 14:05:12", 1)
+			if got := s.screen(); got != want {
+				t.Errorf("after a reload the screen is:\n%s\nwant it unchanged but for the load time:\n%s", got, want)
 			}
 		})
 	}
@@ -185,8 +217,7 @@ func TestAFailedReloadKeepsTheLastSnapshotAndMarksItStale(t *testing.T) {
 	s.press("l")
 
 	failing = true
-	s.clock = launchedAt.Add(time.Minute)
-	s.tick()
+	s.tickAt(launchedAt.Add(time.Minute))
 
 	if got := s.listed(); !slices.Equal(got, []string{"seed-a.1", "seed-a.2 ›", "seed-a.4 ›"}) {
 		t.Errorf("after a failed reload the listing is %q, want the last one kept\nscreen:\n%s", got, s.screen())
@@ -225,8 +256,7 @@ func TestEachSuccessfulReloadUpdatesTheLoadTime(t *testing.T) {
 	s := launch(t, bdtest.SeededReplay(t))
 	s.resize(100, 12)
 
-	s.clock = launchedAt.Add(time.Minute)
-	s.tick()
+	s.tickAt(launchedAt.Add(time.Minute))
 
 	if got := s.statusLine(); !strings.Contains(got, "loaded 14:06:09") {
 		t.Errorf("after a reload a minute later the status line is %q, want it to say loaded 14:06:09", got)
