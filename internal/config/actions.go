@@ -29,6 +29,8 @@ const (
 	BottomAction       = "bottom"
 	HalfPageDownAction = "half_page_down"
 	HalfPageUpAction   = "half_page_up"
+	DetailDownAction   = "detail_down"
+	DetailUpAction     = "detail_up"
 	DrillInAction      = "drill_in"
 	GoUpAction         = "go_up"
 	BackAction         = "back"
@@ -70,6 +72,8 @@ func ActionGroups() []ActionGroup {
 			{BottomAction, []string{"G"}, "move to the last row, or the bottom of the detail page"},
 			{HalfPageDownAction, []string{"ctrl+d"}, "move down half a page"},
 			{HalfPageUpAction, []string{"ctrl+u"}, "move up half a page"},
+			{DetailDownAction, []string{"J"}, "scroll the detail beside the listing down"},
+			{DetailUpAction, []string{"K"}, "scroll the detail beside the listing up"},
 			{DrillInAction, []string{"l"}, "drill into the row under the cursor"},
 			{GoUpAction, []string{"h", "-"}, "go up one level"},
 			{BackAction, []string{"-"}, "back from the detail page"},

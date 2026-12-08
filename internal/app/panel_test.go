@@ -500,3 +500,127 @@ func TestThePanelLayoutFitsTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+// detailLines returns the detail column's rows, the detail column being on
+// the right.
+func (s *session) detailLines() []string {
+	s.t.Helper()
+	_, detail := s.columns("right")
+	return strings.Split(detail, "\n")
+}
+
+// atLongDetail launches lazybd in the panel layout, configured by extra as
+// well, in a terminal too short for seed-d's detail, with the cursor resting
+// on seed-d.
+func atLongDetail(t *testing.T, extra string) *session {
+	t.Helper()
+	s := launchWithConfig(t, bdtest.SeededReplay(t), panelConfig+extra)
+	s.resize(160, 20)
+	s.press(atSeedD)
+	s.settle()
+	return s
+}
+
+func TestInThePanelLayoutDetailDownAndUpScrollTheDetailColumn(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		down   string
+		up     string
+	}{
+		{name: "J and K by default", down: "J", up: "K"},
+		{name: "rebound in [keys]", config: "[keys]\ndetail_down = [\"n\"]\ndetail_up = [\"N\"]\n", down: "n", up: "N"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := atLongDetail(t, tt.config)
+			top := s.detailLines()
+			listing, _ := s.columns("right")
+
+			s.press(tt.down + tt.down)
+
+			if got := s.detailLines(); got[0] != top[2] {
+				t.Errorf("after %s%s the detail column starts with %q, want its third line %q:\n%s", tt.down, tt.down, got[0], top[2], s.screen())
+			}
+			if got, _ := s.columns("right"); got != listing {
+				t.Errorf("after %s%s the listing column is\n%s\nwant it unchanged:\n%s", tt.down, tt.down, got, listing)
+			}
+
+			s.press(tt.up)
+
+			if got := s.detailLines(); got[0] != top[1] {
+				t.Errorf("after %s the detail column starts with %q, want its second line %q:\n%s", tt.up, got[0], top[1], s.screen())
+			}
+			if got, _ := s.columns("right"); got != listing {
+				t.Errorf("after %s the listing column is\n%s\nwant it unchanged:\n%s", tt.up, got, listing)
+			}
+		})
+	}
+}
+
+func TestTheDetailColumnScrollsNoFurtherThanItsDetail(t *testing.T) {
+	t.Parallel()
+	s := atLongDetail(t, "")
+	top := s.detailLines()
+
+	s.press("K")
+	if got := s.detailLines(); !slices.Equal(got, top) {
+		t.Errorf("K at the top moved the detail column to\n%s\nwant it unchanged", strings.Join(got, "\n"))
+	}
+
+	s.press(strings.Repeat("J", 200))
+	bottom := s.detailLines()
+	if strings.TrimSpace(bottom[len(bottom)-1]) == "" {
+		t.Errorf("scrolled to the end the detail column leaves blank rows below its last line:\n%s", s.screen())
+	}
+	s.press("J")
+	if got := s.detailLines(); !slices.Equal(got, bottom) {
+		t.Errorf("J at the end moved the detail column to\n%s\nwant it unchanged", strings.Join(got, "\n"))
+	}
+}
+
+func TestMovingTheCursorToAnotherIssueShowsItsDetailFromTheTop(t *testing.T) {
+	t.Parallel()
+	s := atLongDetail(t, "")
+	top := s.detailLines()
+	s.press("JJJ")
+
+	// To seed-c and back to seed-d.
+	s.press("kj")
+
+	if got := s.detailLines(); !slices.Equal(got, top) {
+		t.Errorf("back on seed-d the detail column shows\n%s\nwant it from the top:\n%s", strings.Join(got, "\n"), strings.Join(top, "\n"))
+	}
+}
+
+func TestDetailDownAndUpDoNothingInTheSingleLayout(t *testing.T) {
+	t.Parallel()
+	s := launch(t, bdtest.SeededReplay(t))
+	s.resize(160, 20)
+	s.press(atSeedD)
+	before := s.screen()
+
+	s.press("JJK")
+
+	if got := s.screen(); got != before {
+		t.Errorf("after JJK the single layout shows\n%s\nwant it unchanged:\n%s", got, before)
+	}
+}
+
+func TestOnTheDetailPageJAndKStillScrollInThePanelLayout(t *testing.T) {
+	t.Parallel()
+	s := atLongDetail(t, "")
+	s.pressKey(enter)
+	top := s.body()
+
+	s.press("jj")
+	if got := s.body(); got[0] != top[2] {
+		t.Errorf("after jj the detail page starts with %q, want its third line %q:\n%s", got[0], top[2], s.screen())
+	}
+	s.press("k")
+	if got := s.body(); got[0] != top[1] {
+		t.Errorf("after k the detail page starts with %q, want its second line %q:\n%s", got[0], top[1], s.screen())
+	}
+}

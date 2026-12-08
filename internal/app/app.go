@@ -424,6 +424,12 @@ func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
 		return m.moveTo(to).followCursorLater()
 	}
+	switch {
+	case p.is(config.DetailDownAction):
+		return m.scrollPanel(1), nil
+	case p.is(config.DetailUpAction):
+		return m.scrollPanel(-1), nil
+	}
 	for _, a := range p.actions {
 		if change, ok := filterChanges[a]; ok {
 			return m.refilter(change), nil
