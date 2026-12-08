@@ -141,3 +141,7 @@ Tests drive the whole application the way a user does and replay `bd` output rec
 ## Acknowledgements
 
 Built on [Bubble Tea](https://github.com/charmbracelet/bubbletea), [Lip Gloss](https://github.com/charmbracelet/lipgloss) and [Glamour](https://github.com/charmbracelet/glamour). Inspired by [lazygit](https://github.com/jesseduffield/lazygit).
+
+## License
+
+[MIT](LICENSE)
