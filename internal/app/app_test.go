@@ -57,6 +57,11 @@ type session struct {
 	// timers are when each refresh timer the application has set and the
 	// test has not yet fired with waitUntil will fire.
 	timers []time.Time
+	// holding is set while the results of the application's commands are
+	// kept in held rather than delivered, as when bd is slow to answer; the
+	// test delivers them with release.
+	holding bool
+	held    []tea.Msg
 }
 
 // launch constructs the whole application around runner, with no config
@@ -140,7 +145,8 @@ func (s *session) copy(_ context.Context, command []string, text string) error {
 	return nil
 }
 
-// run executes cmd and every command that follows from it.
+// run executes cmd and every command that follows from it. While the
+// session is holding, each command's result is kept for release instead.
 func (s *session) run(cmd tea.Cmd) {
 	if cmd == nil {
 		return
@@ -154,9 +160,35 @@ func (s *session) run(cmd tea.Cmd) {
 	case tea.QuitMsg:
 		s.quit = true
 	default:
-		var next tea.Cmd
-		s.model, next = s.model.Update(msg)
-		s.run(next)
+		if s.holding {
+			s.held = append(s.held, msg)
+			return
+		}
+		s.send(msg)
+	}
+}
+
+// send delivers msg, from the terminal or a timer rather than from one of
+// the application's commands, and runs every command that follows from it.
+func (s *session) send(msg tea.Msg) {
+	var next tea.Cmd
+	s.model, next = s.model.Update(msg)
+	s.run(next)
+}
+
+// hold keeps the results of the application's commands from now on, so
+// that the test can act before they arrive.
+func (s *session) hold() {
+	s.holding = true
+}
+
+// release stops holding and delivers every result held, in order.
+func (s *session) release() {
+	s.holding = false
+	held := s.held
+	s.held = nil
+	for _, msg := range held {
+		s.send(msg)
 	}
 }
 
@@ -169,7 +201,7 @@ func (s *session) press(keys string) {
 
 // pressKey sends one key press, for keys press cannot spell such as ctrl+c.
 func (s *session) pressKey(key tea.KeyPressMsg) {
-	s.run(func() tea.Msg { return key })
+	s.send(key)
 }
 
 // screen returns the rendered screen as plain text. Once the test has sent a

@@ -111,6 +111,9 @@ func TestTheDefaultFileSetsEverySetting(t *testing.T) {
 	for _, setting := range []string{
 		`refresh_interval = "3s"`,
 		`clipboard = ["pbcopy"]`,
+		`layout = "single"`,
+		`detail_position = "right"`,
+		"detail_width = 50",
 		"[startup]",
 		"show_closed = false",
 		"ready = false",

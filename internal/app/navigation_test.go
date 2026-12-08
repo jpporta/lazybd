@@ -186,5 +186,5 @@ func TestEscInAListingDoesNothing(t *testing.T) {
 // on, screen checks that every screen fits in that terminal.
 func (s *session) resize(width, height int) {
 	s.width, s.height = width, height
-	s.run(func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} })
+	s.send(tea.WindowSizeMsg{Width: width, Height: height})
 }
