@@ -158,6 +158,19 @@ func (m Model) showPanelDetail(msg panelDetailLoaded) Model {
 	return m
 }
 
+// scrollPanel scrolls the detail column by lines, down when lines is
+// positive and up when it is negative, keeping the column within the
+// detail. Without a detail column it does nothing: the listing's cursor
+// never moves.
+func (m Model) scrollPanel(lines int) Model {
+	if !m.panelShown() {
+		return m
+	}
+	d := &m.panel.detail
+	d.offset = max(min(d.offset+lines, len(d.lines)-m.pageHeight()), 0)
+	return m
+}
+
 // layoutPanel lays the detail column out at its width in the current
 // theme, keeping its first line shown as layout does.
 func (m Model) layoutPanel() Model {
