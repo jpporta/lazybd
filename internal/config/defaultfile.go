@@ -34,16 +34,17 @@ clipboard = %s
 
 # How the screen is arranged: "single" shows one view at a time, a listing or
 # the detail page of one Issue; "panel" shows the listing with the detail of
-# the Issue under the cursor in a column beside it. R reloads this file and
-# switches layout at once.
+# the Issue under the cursor in a column beside it; "miller" shows the level
+# drilled in from, the listing and the detail of the Issue under the cursor in
+# three columns. R reloads this file and switches layout at once.
 layout = %q
 
 # The side of the listing the detail column is on in the panel layout: "left"
 # or "right".
 detail_position = %q
 
-# The share of the screen's width the detail column takes in the panel layout,
-# as a percentage from %d to %d.
+# The share of the screen's width the detail column takes in the panel and
+# miller layouts, as a percentage from %d to %d.
 detail_width = %d
 
 # The filters lazybd launches with. They apply only at launch: their keys still

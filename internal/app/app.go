@@ -24,7 +24,8 @@ import (
 // Model is the lazybd application. In the single layout it shows one view at
 // a time, filling the window: a listing, or the detail page of one Issue. In
 // the panel layout the listing has the detail of the Issue under its cursor
-// in a column beside it.
+// in a column beside it. The miller layout also shows, left of the listing,
+// the listing of the level drilled in from.
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
@@ -88,7 +89,7 @@ type Model struct {
 	detail detailState
 	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
-	// panel is the detail column of the panel layout.
+	// panel is the detail column of the panel and miller layouts.
 	panel panelState
 	// agentDirs are the agent definition directories the catalogue is read
 	// from, and catalogue the Agents read from them.
@@ -579,10 +580,17 @@ func (m Model) goUp() Model {
 
 // listing returns the current listing's rows.
 func (m Model) listing() []tree.Entry {
-	if len(m.path) == 0 {
+	return m.listingAt(len(m.path))
+}
+
+// listingAt returns the rows of the listing depth levels down the drill
+// path: the top-level listing at depth 0, and below it the Children of the
+// entry drilled into from the level above.
+func (m Model) listingAt(depth int) []tree.Entry {
+	if depth == 0 {
 		return tree.Top(m.snapshot, m.filter)
 	}
-	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry, m.filter)
+	return tree.Children(m.snapshot, m.path[depth-1].entry, m.filter)
 }
 
 // cursorEntry returns the row under the cursor, and false when the listing
@@ -675,6 +683,8 @@ func (m Model) View() tea.View {
 	switch {
 	case m.detailOpen():
 		lines = m.detail.view(body)
+	case m.config.Layout == config.MillerLayout:
+		lines = m.millerBox(body)
 	case m.panelShown():
 		lines = m.panelBox(body)
 	default:
@@ -794,7 +804,8 @@ func (m Model) listingBox(box size) []string {
 	}
 	var lines []string
 	for i := m.offset; i < min(len(rows), m.offset+box.height); i++ {
-		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, box.width, m.catalogue))
+		marker, style := th.rowMarker(i == m.cursor)
+		lines = append(lines, th.rowLine(rows[i], marker, style, top, box.width, m.catalogue))
 	}
 	return filled(lines, box)
 }
@@ -803,15 +814,14 @@ func (m Model) listingBox(box size) []string {
 // failure to load.
 const noMatch = "no issues match"
 
-// rowLine renders one listing row in width columns: the cursor marker, then
+// rowLine renders one listing row in width columns, in style: marker, then
 // for an Issue its status symbol, id, title, priority and Assignee, or
 // noEpicName for the No-epic Issues entry. A top-level row shows its
 // progress, and a Drillable row is marked. An Assignee in catalogue is drawn
 // as an Agent. When the row is too wide its title is cut first, and left out
 // when too little of it would show, so the parts that tell rows apart stay
 // on screen.
-func (th theme) rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
-	marker, style := th.rowMarker(selected)
+func (th theme) rowLine(entry tree.Entry, marker string, style lipgloss.Style, top bool, width int, catalogue agents.Catalogue) string {
 	sep := style.Render("  ")
 	lead, title := style.Render(marker), ""
 	var tail []string
