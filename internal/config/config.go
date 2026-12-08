@@ -30,7 +30,54 @@ type Config struct {
 	Copy []CopyAction
 	// Theme is the colour of each part of the screen.
 	Theme Theme
+	// Layout is how the screen is arranged.
+	Layout Layout
+	// DetailPosition is the side of the listing the detail column is on in
+	// the panel layout.
+	DetailPosition Side
+	// DetailWidth is the share of the terminal's width, as a percentage from
+	// MinDetailWidth to MaxDetailWidth, the detail column takes in the panel
+	// and miller layouts.
+	DetailWidth int
 }
+
+// Layout is how the screen is arranged.
+type Layout string
+
+const (
+	// SingleLayout shows one view at a time, filling the screen: a listing,
+	// or the detail page of one Issue.
+	SingleLayout Layout = "single"
+	// PanelLayout shows the listing with the detail of the Issue under the
+	// cursor in a column beside it.
+	PanelLayout Layout = "panel"
+	// MillerLayout shows three columns: the listing of the level drilled in
+	// from, the current listing, and the detail of the Issue under the
+	// cursor.
+	MillerLayout Layout = "miller"
+)
+
+// Side is a side of the screen.
+type Side string
+
+const (
+	// Left is the screen's left side.
+	Left Side = "left"
+	// Right is the screen's right side.
+	Right Side = "right"
+)
+
+// MinDetailWidth and MaxDetailWidth bound DetailWidth, so that both the
+// listing and the detail column keep room to show something.
+const MinDetailWidth, MaxDetailWidth = 10, 90
+
+// MinPanelWidth and MinMillerWidth are the narrowest terminals, in columns,
+// the panel and miller layouts are shown in. MinListingWidth is the fewest
+// columns either leaves the listing beside a detail column of DetailWidth:
+// room for a row's marker, status, id, priority and a cut title, and what
+// the miller layout leaves it at its narrowest at the default DetailWidth. A
+// terminal too narrow for either shows the single layout until it widens.
+const MinPanelWidth, MinMillerWidth, MinListingWidth = 80, 100, 32
 
 // Startup is the filters lazybd launches with. Their keys still toggle them
 // afterwards.
@@ -46,7 +93,10 @@ type Startup struct {
 // Default returns the built-in Config: what lazybd uses with no config
 // file, and for each setting a file leaves out or gets wrong.
 func Default() Config {
-	return Config{RefreshInterval: 3 * time.Second, Clipboard: []string{"pbcopy"}, Keys: defaultKeys(), Copy: defaultCopyActions(), Theme: defaultTheme()}
+	return Config{
+		RefreshInterval: 3 * time.Second, Clipboard: []string{"pbcopy"}, Keys: defaultKeys(), Copy: defaultCopyActions(), Theme: defaultTheme(),
+		Layout: SingleLayout, DetailPosition: Right, DetailWidth: 50,
+	}
 }
 
 // Source reads the config file. It returns the file's text, found false when

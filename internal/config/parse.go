@@ -68,6 +68,12 @@ func (p *parser) setting(name string, value any) {
 		p.colors([]string{name}, value)
 	case "copy":
 		p.copyEntries(value)
+	case "layout":
+		p.config.Layout = oneOf(p, path, value, p.config.Layout, SingleLayout, PanelLayout, MillerLayout)
+	case "detail_position":
+		p.config.DetailPosition = oneOf(p, path, value, p.config.DetailPosition, Left, Right)
+	case "detail_width":
+		p.config.DetailWidth = p.percentage(path, value, p.config.DetailWidth)
 	default:
 		kind := "setting"
 		if isTable(value) {
@@ -119,6 +125,38 @@ func (p *parser) startup(path string, value any) {
 		}
 		*filter = p.boolean(at, v, *filter)
 	}
+}
+
+// oneOf returns the value at path, as joinPath spells it, when it is one of
+// the strings choices, or def, with a Warning, when it is not.
+func oneOf[T ~string](p *parser, path string, value any, def T, choices ...T) T {
+	quoted := make([]string, len(choices))
+	for i, c := range choices {
+		quoted[i] = strconv.Quote(string(c))
+	}
+	allowed := strings.Join(quoted[:len(quoted)-1], ", ") + " or " + quoted[len(quoted)-1]
+	s, ok := value.(string)
+	if !ok {
+		p.warn(path, "%s must be %s", path, allowed)
+		return def
+	}
+	if !slices.Contains(choices, T(s)) {
+		p.warn(path, "%s %q must be %s", path, s, allowed)
+		return def
+	}
+	return T(s)
+}
+
+// percentage returns the value at path, as joinPath spells it, when it is
+// a whole number from MinDetailWidth to MaxDetailWidth, or def, with a
+// Warning, when it is not.
+func (p *parser) percentage(path string, value any, def int) int {
+	n, ok := value.(int64)
+	if !ok || n < MinDetailWidth || n > MaxDetailWidth {
+		p.warn(path, "%s must be a percentage from %d to %d, such as %d", path, MinDetailWidth, MaxDetailWidth, def)
+		return def
+	}
+	return int(n)
 }
 
 // boolean returns the boolean value at path, as joinPath spells it, or def,

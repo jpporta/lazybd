@@ -24,8 +24,8 @@ func TestAMistakeInTheConfigIsShownCitingItsLine(t *testing.T) {
 		},
 		{
 			name:   "an unknown table",
-			config: "refresh_interval = \"5s\"\n[layout]\nside = true\n",
-			says:   `config.toml:2: unknown table "layout"`,
+			config: "refresh_interval = \"5s\"\n[pane]\nside = true\n",
+			says:   `config.toml:2: unknown table "pane"`,
 		},
 		{
 			name:   "an unknown array of tables",
@@ -34,8 +34,8 @@ func TestAMistakeInTheConfigIsShownCitingItsLine(t *testing.T) {
 		},
 		{
 			name:   "an unknown dotted table",
-			config: "# comment\nlayout.side = true\n",
-			says:   `config.toml:2: unknown table "layout"`,
+			config: "# comment\npane.side = true\n",
+			says:   `config.toml:2: unknown table "pane"`,
 		},
 		{
 			name:   "an unknown setting with a quoted key",
@@ -61,6 +61,36 @@ func TestAMistakeInTheConfigIsShownCitingItsLine(t *testing.T) {
 			name:   "a refresh interval that is not a duration",
 			config: "\n\nrefresh_interval = \"soon\"\n",
 			says:   `config.toml:3: refresh_interval "soon" is not a duration such as "3s"`,
+		},
+		{
+			name:   "an unknown layout",
+			config: "\nlayout = \"grid\"\n",
+			says:   `config.toml:2: layout "grid" must be "single", "panel" or "miller"`,
+		},
+		{
+			name:   "a layout that is not a string",
+			config: "layout = true\n",
+			says:   `config.toml:1: layout must be "single", "panel" or "miller"`,
+		},
+		{
+			name:   "an unknown detail position",
+			config: "\n\ndetail_position = \"top\"\n",
+			says:   `config.toml:3: detail_position "top" must be "left" or "right"`,
+		},
+		{
+			name:   "a detail width above the range",
+			config: "detail_width = 95\n",
+			says:   `config.toml:1: detail_width must be a percentage from 10 to 90, such as 50`,
+		},
+		{
+			name:   "a detail width below the range",
+			config: "\ndetail_width = 5\n",
+			says:   `config.toml:2: detail_width must be a percentage from 10 to 90, such as 50`,
+		},
+		{
+			name:   "a detail width that is not a number",
+			config: "detail_width = \"40%\"\n",
+			says:   `config.toml:1: detail_width must be a percentage from 10 to 90, such as 50`,
 		},
 		{
 			name:   "invalid TOML",

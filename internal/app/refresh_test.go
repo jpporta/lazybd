@@ -26,7 +26,7 @@ func (s *session) tick() {
 // tickAt sets the clock to at and sends the refresh timer's tick.
 func (s *session) tickAt(at time.Time) {
 	s.clock = at
-	s.run(func() tea.Msg { return app.Tick{} })
+	s.send(app.Tick{})
 }
 
 // waitUntil moves the clock on to at, firing each refresh timer the
@@ -44,7 +44,7 @@ func (s *session) waitUntil(at time.Time) {
 		}
 		s.clock = s.timers[next]
 		s.timers = slices.Delete(s.timers, next, next+1)
-		s.run(func() tea.Msg { return app.Tick{} })
+		s.send(app.Tick{})
 	}
 	s.clock = at
 }

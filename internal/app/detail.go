@@ -70,12 +70,19 @@ func (m Model) detailOpen() bool {
 }
 
 // detailKey handles a key press on the detail page: down and up scroll by a
-// line, half_page_down and half_page_up by half a page, top and bottom go to
+// line, half_page_down and half_page_up by half a page, as do
+// detail_half_page_down and detail_half_page_up, top and bottom go to
 // the top and bottom, copy actions copy from the page's Issue, and back
 // returns to the listing. Every other key does nothing.
 func (m Model) detailKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.detail.offset, len(m.detail.lines), m.halfPage()); ok {
 		return m.scrollDetail(to), nil
+	}
+	switch {
+	case p.is(config.DetailHalfDownAction):
+		return m.scrollDetail(m.detail.offset + m.halfPage()), nil
+	case p.is(config.DetailHalfUpAction):
+		return m.scrollDetail(m.detail.offset - m.halfPage()), nil
 	}
 	if cmd, ok := m.copyKey(p, m.detailIssue()); ok {
 		return m, cmd
@@ -93,10 +100,8 @@ func (m Model) scrollDetail(offset int) Model {
 	return m
 }
 
-// layoutDetail lays the open detail page out at the terminal's width. The
-// line at the top of the page stays there as far as the new layout allows:
-// the page keeps to the block that line belongs to, and to the same share of
-// the way through that block.
+// layoutDetail lays the open detail page out at the terminal's width, as
+// layout does, keeping the page within the detail.
 func (m Model) layoutDetail() Model {
 	if !m.detailOpen() {
 		return m
@@ -105,10 +110,17 @@ func (m Model) layoutDetail() Model {
 	if width == 0 {
 		width = defaultWidth
 	}
-	if m.markdown.term == nil || m.markdown.width != width {
-		m.markdown = newMarkdownRenderer(width)
-	}
-	d := m.detail
+	m.markdown = m.markdown.at(width)
+	m.detail = m.detail.layout(width, m.theme(), m.markdown)
+	return m.scrollDetail(m.detail.offset)
+}
+
+// layout lays d out in width columns in theme th, rendering markdown with
+// md, which renders at that width. The line at the top stays there as far
+// as the new layout allows: d keeps to the block that line belongs to, and
+// to the same share of the way through that block. The offset is not kept
+// within any height: the caller scrolls for the rows it shows.
+func (d detailState) layout(width int, th theme, md markdownRenderer) detailState {
 	block, into, of := d.topBlock()
 	var blocks [][]string
 	switch {
@@ -116,7 +128,7 @@ func (m Model) layoutDetail() Model {
 	case d.err != nil:
 		blocks = [][]string{wrap(fmt.Sprintf("Could not load %s: %v", d.id, d.err), width)}
 	default:
-		blocks = m.theme().detailBlocks(d.issue, width, m.markdown)
+		blocks = th.detailBlocks(d.issue, width, md)
 	}
 	d.lines, d.starts = nil, nil
 	for _, b := range blocks {
@@ -127,8 +139,7 @@ func (m Model) layoutDetail() Model {
 	if block < len(blocks) {
 		d.offset = d.starts[block] + into*len(blocks[block])/of
 	}
-	m.detail = d
-	return m.scrollDetail(d.offset)
+	return d
 }
 
 // topBlock returns the index of the block holding the first line shown, how
@@ -148,10 +159,11 @@ func (d detailState) topBlock() (block, into, of int) {
 	return block, d.offset - d.starts[block], max(end-d.starts[block], 1)
 }
 
-// detailView returns the detail page's lines that fit below the header.
-func (m Model) detailView() []string {
-	lines := m.detail.lines[m.detail.offset:]
-	return lines[:min(len(lines), m.pageHeight())]
+// view renders into box the laid-out lines of d from its offset, each cut
+// to the box's width, and blank rows below them to its height. Laid out at
+// the box's width, d's lines wrap rather than being cut.
+func (d detailState) view(box size) []string {
+	return filled(d.lines[min(d.offset, len(d.lines)):], box)
 }
 
 // detailBlocks lays out d in width columns as blocks, rendering markdown
@@ -303,6 +315,15 @@ func newMarkdownRenderer(width int) markdownRenderer {
 		term = nil
 	}
 	return markdownRenderer{width: width, term: term}
+}
+
+// at returns a renderer for width columns: r when it renders at that width,
+// or a new one.
+func (r markdownRenderer) at(width int) markdownRenderer {
+	if r.term != nil && r.width == width {
+		return r
+	}
+	return newMarkdownRenderer(width)
 }
 
 // lines renders source as markdown, without the blank lines Glamour puts

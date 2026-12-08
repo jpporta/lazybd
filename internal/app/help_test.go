@@ -24,6 +24,8 @@ var keyMap = []struct {
 	{key: "G", says: "last"},
 	{key: "ctrl-d", says: "half a page"},
 	{key: "ctrl-u", says: "half a page"},
+	{key: "J", says: "scroll the detail"},
+	{key: "K", says: "scroll the detail"},
 	{key: "Enter", says: "detail"},
 	{key: "Esc", says: "close"},
 	{key: "a", says: "assign to Me"},
@@ -82,6 +84,8 @@ func TestHelpListsEveryKeyOfEachActionInTheBuiltInOrder(t *testing.T) {
 │   G       move to the last row, or the bottom of the detail page │
 │   ctrl-d  move down half a page                                  │
 │   ctrl-u  move up half a page                                    │
+│   J       scroll the detail beside the listing down              │
+│   K       scroll the detail beside the listing up                │
 │   l       drill into the row under the cursor                    │
 │   h       go up one level                                        │
 │   -       go up one level, or back from the detail page          │

@@ -21,8 +21,12 @@ import (
 	"github.com/jpporta/lazybd/internal/tree"
 )
 
-// Model is the lazybd application. It shows one view at a time, filling the
-// window: a listing, or the detail page of one Issue.
+// Model is the lazybd application. In the single layout it shows one view at
+// a time, filling the window: a listing, or the detail page of one Issue. In
+// the panel layout the listing has the detail of the Issue under its cursor
+// in a column beside it. The miller layout also shows, left of the listing,
+// the listing of the level drilled in from. A terminal too narrow for the
+// configured layout shows the single layout until it widens.
 type Model struct {
 	ctx     context.Context
 	gateway beads.Gateway
@@ -86,6 +90,8 @@ type Model struct {
 	detail detailState
 	// markdown renders markdown at the detail page's current width.
 	markdown markdownRenderer
+	// column is the detail column of the panel and miller layouts.
+	column detailColumn
 	// agentDirs are the agent definition directories the catalogue is read
 	// from, and catalogue the Agents read from them.
 	agentDirs []string
@@ -139,7 +145,9 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
 	m.config, m.warnings = cfg, warnings
 	m.keys, m.pending = newKeyMap(cfg), ""
-	// The detail page is laid out in the theme's colours.
+	// The detail page and the detail column are laid out in the theme's
+	// colours.
+	m.column.laidOut = false
 	return m.layoutDetail()
 }
 
@@ -185,10 +193,12 @@ func (SystemClock) After(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return Tick{} })
 }
 
-// Tick is the refresh timer's message: it reloads the snapshot once the
-// refresh interval has passed since the latest load was requested, unless a
-// load is still in flight. A bd slower than the timer then shows each result
-// it returns, rather than every result being superseded before it arrives.
+// Tick is the timers' message. It reloads the snapshot once the refresh
+// interval has passed since the latest load was requested, unless a load is
+// still in flight: a bd slower than the timer then shows each result it
+// returns, rather than every result being superseded before it arrives. It
+// also loads the detail column's Issue once the cursor has rested on its row
+// long enough.
 type Tick struct{}
 
 // snapshotLoaded carries the result of loading a snapshot, which reload
@@ -246,12 +256,14 @@ func (m Model) loadSnapshot(reload int) tea.Cmd {
 	}
 }
 
-// reload requests a new snapshot, superseding any reload still in flight.
+// reload requests a new snapshot, superseding any reload still in flight,
+// and reloads the detail column's Issue, so that the column shows the same
+// changes.
 func (m Model) reload() (Model, tea.Cmd) {
 	m.reloads++
 	m.loading = true
 	m.requestedAt = m.clock.Now()
-	return m, m.loadSnapshot(m.reloads)
+	return m, tea.Batch(m.loadSnapshot(m.reloads), m.reloadDetailColumn())
 }
 
 // setTimer sets the refresh timer to send a Tick once d has passed,
@@ -293,13 +305,23 @@ func (m Model) nameRepository() tea.Msg {
 	return repositoryNamed{name: name}
 }
 
-// Update applies msg to the model.
+// Update applies msg to the model, then points the detail column at the
+// Issue under the cursor, wherever msg left it.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := m.update(msg)
+	m, follow := m.followCursor()
+	return m.layoutDetailColumn(), tea.Batch(cmd, follow)
+}
+
+// update applies msg to the model.
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case snapshotLoaded:
 		m = m.showSnapshot(msg)
 	case Tick:
-		return m.tick()
+		m, load := m.loadDue()
+		m, refresh := m.tick()
+		return m, tea.Batch(load, refresh)
 	case repositoryNamed:
 		m.repository = msg.name
 	case catalogueRead:
@@ -314,6 +336,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.showCopy(msg)
 	case detailLoaded:
 		m = m.showDetail(msg)
+	case columnDetailLoaded:
+		m = m.showColumnDetail(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m = m.moveTo(m.cursor).layoutDetail()
@@ -401,7 +425,17 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // listingKey handles a key press in a listing.
 func (m Model) listingKey(p press) (Model, tea.Cmd) {
 	if to, ok := motion(p, m.cursor, len(m.listing())-1, m.halfPage()); ok {
-		return m.moveTo(to), nil
+		return m.moveTo(to).followCursorLater()
+	}
+	switch {
+	case p.is(config.DetailDownAction):
+		return m.scrollDetailColumn(1), nil
+	case p.is(config.DetailUpAction):
+		return m.scrollDetailColumn(-1), nil
+	case p.is(config.DetailHalfDownAction):
+		return m.scrollDetailColumn(m.halfPage()), nil
+	case p.is(config.DetailHalfUpAction):
+		return m.scrollDetailColumn(-m.halfPage()), nil
 	}
 	for _, a := range p.actions {
 		if change, ok := filterChanges[a]; ok {
@@ -553,10 +587,17 @@ func (m Model) goUp() Model {
 
 // listing returns the current listing's rows.
 func (m Model) listing() []tree.Entry {
-	if len(m.path) == 0 {
+	return m.listingAt(len(m.path))
+}
+
+// listingAt returns the rows of the listing depth levels down the drill
+// path: the top-level listing at depth 0, and below it the Children of the
+// entry drilled into from the level above.
+func (m Model) listingAt(depth int) []tree.Entry {
+	if depth == 0 {
 		return tree.Top(m.snapshot, m.filter)
 	}
-	return tree.Children(m.snapshot, m.path[len(m.path)-1].entry, m.filter)
+	return tree.Children(m.snapshot, m.path[depth-1].entry, m.filter)
 }
 
 // cursorEntry returns the row under the cursor, and false when the listing
@@ -642,18 +683,42 @@ func (m Model) View() tea.View {
 	case m.err != nil:
 		return fittedView(wrap(fmt.Sprintf("Error: %v", m.err), sz.width), sz)
 	}
-	lines := m.detailView()
-	if !m.detailOpen() {
-		lines = m.listingView()
-	}
-	// Blank rows push the status line down to the terminal's last row.
-	for len(lines) < m.pageHeight() {
-		lines = append(lines, "")
+	// The body fills the rows between the header and the message, pushing
+	// the status line down to the terminal's last row.
+	body := size{width: sz.width, height: m.pageHeight()}
+	var lines []string
+	switch {
+	case m.detailOpen():
+		lines = m.detail.view(body)
+	case m.detailColumnShown():
+		lines = columnLayouts[m.layout()].box(m, body)
+	default:
+		lines = m.listingBox(body)
 	}
 	screen := append([]string{th.heading.Render(m.header())}, lines...)
-	screen = append(screen, m.messageLines(sz.width)...)
-	screen = append(screen, th.statusLine.Render(m.statusLine(sz.width)))
+	screen = append(screen, m.statusBox(size{width: sz.width, height: len(m.messageLines(sz.width)) + 1})...)
 	return fittedView(screen, sz)
+}
+
+// statusBox renders into box the message, when there is one, above the
+// status line, which is the box's last row. When the box is too short for
+// both, the message's first lines are left out; when it is taller, blank
+// rows fill it above them.
+func (m Model) statusBox(box size) []string {
+	lines := append(m.messageLines(box.width), m.theme().statusLine.Render(m.statusLine(box.width)))
+	lines = lines[max(len(lines)-box.height, 0):]
+	blank := make([]string, max(box.height-len(lines), 0))
+	return fit(append(blank, lines...), box)
+}
+
+// filled returns lines cut into box as fit cuts them, with blank rows
+// below them to the box's height.
+func filled(lines []string, box size) []string {
+	lines = fit(lines, box)
+	for len(lines) < box.height {
+		lines = append(lines, "")
+	}
+	return lines
 }
 
 // fittedView returns a view of lines fitted to a terminal of size sz. No
@@ -733,35 +798,45 @@ func fit(lines []string, sz size) []string {
 	return out
 }
 
-// listingView renders the current listing's rows that fit between the
-// header and the status line, each cut to the terminal's width.
-func (m Model) listingView() []string {
+// listingBox renders into box the current listing's rows from its offset,
+// each laid out in the box's width, and blank rows below them to its
+// height.
+func (m Model) listingBox(box size) []string {
 	rows := m.listing()
-	top := len(m.path) == 0
-	width, th := m.size().width, m.theme()
+	top, th := len(m.path) == 0, m.theme()
 	if len(rows) == 0 && !m.loadedAt.IsZero() {
-		return []string{"  " + noMatch}
+		return filled([]string{"  " + noMatch}, box)
 	}
+	return th.rowsBox(rows, m.offset, box, top, m.catalogue, func(i int) (string, lipgloss.Style) {
+		return th.rowMarker(i == m.cursor)
+	})
+}
+
+// rowsBox renders into box rows from offset, each laid out by rowLine in the
+// box's width with the marker and style mark gives its index, and blank rows
+// below them to the box's height. top says whether the rows are the top
+// level's.
+func (th theme) rowsBox(rows []tree.Entry, offset int, box size, top bool, catalogue agents.Catalogue, mark func(i int) (string, lipgloss.Style)) []string {
 	var lines []string
-	for i := m.offset; i < min(len(rows), m.offset+m.pageHeight()); i++ {
-		lines = append(lines, th.rowLine(rows[i], i == m.cursor, top, width, m.catalogue))
+	for i := offset; i < min(len(rows), offset+box.height); i++ {
+		marker, style := mark(i)
+		lines = append(lines, th.rowLine(rows[i], marker, style, top, box.width, catalogue))
 	}
-	return lines
+	return filled(lines, box)
 }
 
 // noMatch is what an empty listing says, so it is not mistaken for a
 // failure to load.
 const noMatch = "no issues match"
 
-// rowLine renders one listing row in width columns: the cursor marker, then
+// rowLine renders one listing row in width columns, in style: marker, then
 // for an Issue its status symbol, id, title, priority and Assignee, or
 // noEpicName for the No-epic Issues entry. A top-level row shows its
 // progress, and a Drillable row is marked. An Assignee in catalogue is drawn
 // as an Agent. When the row is too wide its title is cut first, and left out
 // when too little of it would show, so the parts that tell rows apart stay
 // on screen.
-func (th theme) rowLine(entry tree.Entry, selected, top bool, width int, catalogue agents.Catalogue) string {
-	marker, style := th.rowMarker(selected)
+func (th theme) rowLine(entry tree.Entry, marker string, style lipgloss.Style, top bool, width int, catalogue agents.Catalogue) string {
 	sep := style.Render("  ")
 	lead, title := style.Render(marker), ""
 	var tail []string
