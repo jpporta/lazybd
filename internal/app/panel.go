@@ -20,6 +20,10 @@ type panelState struct {
 	// the Issue under the cursor, or "" when the row under the cursor is no
 	// Issue, and it is loaded once that Issue's detail has been.
 	detail detailState
+	// laidOut is set while detail is laid out as it stands at the width
+	// markdown renders at, in the current theme, so that it is laid out
+	// again only when one of those changes.
+	laidOut bool
 	// due is when the load of the detail's Issue, put off while the cursor
 	// moves, is due, or zero when no load is waiting.
 	due time.Time
@@ -126,7 +130,7 @@ func (m Model) pointPanel() (Model, bool) {
 	if id == m.panel.detail.id {
 		return m, false
 	}
-	m.panel.detail, m.panel.due = detailState{id: id}, time.Time{}
+	m.panel.detail, m.panel.due, m.panel.laidOut = detailState{id: id}, time.Time{}, false
 	if id == "" {
 		return m, false
 	}
@@ -173,6 +177,7 @@ func (m Model) showPanelDetail(msg panelDetailLoaded) Model {
 		return m
 	}
 	m.panel.detail.loaded, m.panel.detail.issue, m.panel.detail.err = true, msg.detail, msg.err
+	m.panel.laidOut = false
 	if msg.err == nil {
 		// Cloned, so that models sharing the cache are unaffected.
 		m.panel.cache = maps.Clone(m.panel.cache)
@@ -198,17 +203,21 @@ func (m Model) scrollPanel(lines int) Model {
 }
 
 // layoutPanel lays the detail column out at its width in the current
-// theme, keeping its first line shown as layout does.
+// theme, keeping its first line shown as layout does. Rendering the
+// detail's markdown is costly, so it lays the column out only when the
+// detail, the width or the theme has changed since it last did.
 func (m Model) layoutPanel() Model {
 	if !m.panelShown() {
 		return m
 	}
 	_, column := m.panelWidths(m.size().width)
 	width := max(column-gutter, 0)
-	if m.panel.markdown.term == nil || m.panel.markdown.width != width {
-		m.panel.markdown = newMarkdownRenderer(width)
+	if m.panel.laidOut && m.panel.markdown.width == width {
+		return m
 	}
+	m.panel.markdown = m.panel.markdown.at(width)
 	m.panel.detail = m.panel.detail.layout(width, m.theme(), m.panel.markdown)
+	m.panel.laidOut = true
 	return m
 }
 

@@ -103,9 +103,7 @@ func (m Model) layoutDetail() Model {
 	if width == 0 {
 		width = defaultWidth
 	}
-	if m.markdown.term == nil || m.markdown.width != width {
-		m.markdown = newMarkdownRenderer(width)
-	}
+	m.markdown = m.markdown.at(width)
 	m.detail = m.detail.layout(width, m.theme(), m.markdown)
 	return m.scrollDetail(m.detail.offset)
 }
@@ -310,6 +308,15 @@ func newMarkdownRenderer(width int) markdownRenderer {
 		term = nil
 	}
 	return markdownRenderer{width: width, term: term}
+}
+
+// at returns a renderer for width columns: r when it renders at that width,
+// or a new one.
+func (r markdownRenderer) at(width int) markdownRenderer {
+	if r.term != nil && r.width == width {
+		return r
+	}
+	return newMarkdownRenderer(width)
 }
 
 // lines renders source as markdown, without the blank lines Glamour puts

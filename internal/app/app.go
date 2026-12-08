@@ -145,7 +145,9 @@ func New(ctx context.Context, runner bd.Runner, clipboard Clipboard, clock Clock
 func (m Model) applyConfig(cfg config.Config, warnings []config.Warning) Model {
 	m.config, m.warnings = cfg, warnings
 	m.keys, m.pending = newKeyMap(cfg), ""
-	// The detail page is laid out in the theme's colours.
+	// The detail page and the detail column are laid out in the theme's
+	// colours.
+	m.panel.laidOut = false
 	return m.layoutDetail()
 }
 
