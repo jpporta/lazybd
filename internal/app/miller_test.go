@@ -378,3 +378,47 @@ func TestTheMillerLayoutFitsTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestInTheMillerLayoutDetailDownAndUpScrollTheDetailColumn(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		down   string
+		up     string
+	}{
+		{name: "J and K by default", down: "J", up: "K"},
+		{name: "rebound in [keys]", config: "[keys]\ndetail_down = [\"n\"]\ndetail_up = [\"N\"]\n", down: "n", up: "N"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := launchWithConfig(t, bdtest.SeededReplay(t), millerConfig+tt.config)
+			// Too short for seed-d's detail.
+			s.resize(160, 20)
+			s.press(atSeedD)
+			s.settle()
+			parent, listing, top := s.millerColumns()
+
+			s.press(tt.down + tt.down)
+
+			gotParent, gotListing, detail := s.millerColumns()
+			if detail[0] != top[2] {
+				t.Errorf("after %s%s the detail column starts with %q, want its third line %q:\n%s", tt.down, tt.down, detail[0], top[2], s.screen())
+			}
+			if !slices.Equal(gotParent, parent) || !slices.Equal(gotListing, listing) {
+				t.Errorf("after %s%s the parent and listing columns changed:\n%s", tt.down, tt.down, s.screen())
+			}
+
+			s.press(tt.up)
+
+			gotParent, gotListing, detail = s.millerColumns()
+			if detail[0] != top[1] {
+				t.Errorf("after %s the detail column starts with %q, want its second line %q:\n%s", tt.up, detail[0], top[1], s.screen())
+			}
+			if !slices.Equal(gotParent, parent) || !slices.Equal(gotListing, listing) {
+				t.Errorf("after %s the parent and listing columns changed:\n%s", tt.up, s.screen())
+			}
+		})
+	}
+}
