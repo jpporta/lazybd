@@ -71,6 +71,14 @@ const (
 // listing and the detail column keep room to show something.
 const MinDetailWidth, MaxDetailWidth = 10, 90
 
+// MinPanelWidth and MinMillerWidth are the narrowest terminals, in columns,
+// the panel and miller layouts are shown in. MinListingWidth is the fewest
+// columns either leaves the listing beside a detail column of DetailWidth:
+// room for a row's marker, status, id, priority and a cut title, and what
+// the miller layout leaves it at its narrowest at the default DetailWidth. A
+// terminal too narrow for either shows the single layout until it widens.
+const MinPanelWidth, MinMillerWidth, MinListingWidth = 80, 100, 32
+
 // Startup is the filters lazybd launches with. Their keys still toggle them
 // afterwards.
 type Startup struct {

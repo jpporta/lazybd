@@ -152,3 +152,75 @@ func (s *session) columnRight(col int) []string {
 	}
 	return out
 }
+
+// squeezingLayouts are layouts at a detail width that leaves the listing
+// little room: the config choosing each, the narrowest terminal that leaves
+// the listing its minimum of 32 columns, and how many column borders the
+// layout draws there.
+var squeezingLayouts = []struct {
+	name     string
+	config   string
+	minWidth int
+	borders  int
+}{
+	{name: "panel", config: panelConfig + "detail_width = 80\n", minWidth: 161, borders: 1},
+	{name: "panel on the left", config: panelConfig + "detail_width = 80\ndetail_position = \"left\"\n", minWidth: 161, borders: 1},
+	{name: "miller", config: millerConfig + "detail_width = 80\n", minWidth: 241, borders: 2},
+}
+
+func TestAtAHighDetailWidthALayoutLeavingTheListingTooLittleRoomShowsTheSingleView(t *testing.T) {
+	t.Parallel()
+	for _, layout := range squeezingLayouts {
+		// Wide enough for the layout at the default detail width, and one
+		// column short of the room the listing needs.
+		for _, width := range []int{100, layout.minWidth - 1} {
+			t.Run(fmt.Sprintf("%s at %d", layout.name, width), func(t *testing.T) {
+				t.Parallel()
+				s := launchWithConfig(t, bdtest.SeededReplay(t), layout.config)
+				s.resize(width, 20)
+				s.press(atSeedA21)
+				s.settle()
+				single := launch(t, bdtest.SeededReplay(t))
+				single.resize(width, 20)
+				single.press(atSeedA21)
+				single.settle()
+
+				if got, want := s.screen(), single.screen(); got != want {
+					t.Errorf("the %s layout %d columns wide shows\n%s\nwant the single view:\n%s", layout.name, width, got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestAtAHighDetailWidthALayoutIsShownOnceTheListingHasRoom(t *testing.T) {
+	t.Parallel()
+	for _, layout := range squeezingLayouts {
+		t.Run(layout.name, func(t *testing.T) {
+			t.Parallel()
+			s := launchWithConfig(t, bdtest.SeededReplay(t), layout.config)
+			s.resize(layout.minWidth, 20)
+
+			borders := s.borderColumns()
+			if len(borders) != layout.borders {
+				t.Fatalf("%d columns wide the %s layout shows %d column borders, want %d:\n%s", layout.minWidth, layout.name, len(borders), layout.borders, s.screen())
+			}
+			// The listing is right of the parent column in the miller
+			// layout, right of the detail column with the detail on the
+			// left, and at the left edge otherwise.
+			listing := borders[0]
+			switch {
+			case layout.borders == 2:
+				listing = borders[1] - borders[0] - 1
+			case strings.Contains(layout.config, "left"):
+				listing = layout.minWidth - borders[0] - 1
+			}
+			if listing != 32 {
+				t.Errorf("the listing is %d columns wide, want 32:\n%s", listing, s.screen())
+			}
+			if !strings.Contains(s.screen(), "Checkout redesign") {
+				t.Errorf("the listing does not show seed-a's title:\n%s", s.screen())
+			}
+		})
+	}
+}

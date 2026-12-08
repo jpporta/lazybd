@@ -36,9 +36,10 @@ clipboard = %s
 # the detail page of one Issue; "panel" shows the listing with the detail of
 # the Issue under the cursor in a column beside it; "miller" shows the level
 # drilled in from, the listing and the detail of the Issue under the cursor in
-# three columns. A terminal narrower than 80 columns for "panel", or 100 for
-# "miller", shows "single" until it widens. R reloads this file and switches
-# layout at once.
+# three columns. A terminal narrower than %d columns for "panel", or %d for
+# "miller", or one leaving the listing fewer than %d columns beside the detail
+# column at detail_width, shows "single" until it widens. R reloads this file
+# and switches layout at once.
 layout = %q
 
 # The side of the listing the detail column is on in the panel layout: "left"
@@ -58,7 +59,7 @@ show_closed = %t
 ready = %t
 # Show only the Issues assigned to Me.
 mine = %t
-`, d.RefreshInterval.String(), tomlStrings(d.Clipboard), d.Layout, d.DetailPosition, MinDetailWidth, MaxDetailWidth, d.DetailWidth,
+`, d.RefreshInterval.String(), tomlStrings(d.Clipboard), MinPanelWidth, MinMillerWidth, MinListingWidth, d.Layout, d.DetailPosition, MinDetailWidth, MaxDetailWidth, d.DetailWidth,
 		d.Startup.ShowClosed, d.Startup.Ready, d.Startup.Mine)
 	b.WriteString(keysTable(d.Keys))
 	writeCopyActions(&b, d.Copy)

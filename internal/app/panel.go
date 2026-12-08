@@ -53,16 +53,23 @@ func (m Model) panelShown() bool {
 // minWidths is the narrowest terminal, in columns, each layout is shown in.
 // The single layout, absent here, is shown in any terminal.
 var minWidths = map[config.Layout]int{
-	config.PanelLayout:  80,
-	config.MillerLayout: 100,
+	config.PanelLayout:  config.MinPanelWidth,
+	config.MillerLayout: config.MinMillerWidth,
 }
 
 // layout returns the layout shown: the configured one, or the single
 // layout while the terminal is narrower than the configured one's minimum
-// width. Where the user is lives in the listing, which every layout shows,
-// so crossing the minimum width keeps the cursor, filters and drill path.
+// width or would leave the listing fewer than config.MinListingWidth
+// columns beside the detail column. Where the user is lives in the listing,
+// which every layout shows, so falling back keeps the cursor, filters and
+// drill path.
 func (m Model) layout() config.Layout {
-	if m.size().width < minWidths[m.config.Layout] {
+	width := m.size().width
+	listing, _ := m.panelWidths(width)
+	if m.config.Layout == config.MillerLayout {
+		_, listing, _ = m.millerWidths(width)
+	}
+	if width < minWidths[m.config.Layout] || listing < config.MinListingWidth {
 		return config.SingleLayout
 	}
 	return m.config.Layout
